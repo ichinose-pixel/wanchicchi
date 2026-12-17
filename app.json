@@ -1,25 +1,40 @@
 {
   "expo": {
-    "name": "wanchicchi",
+    "name": "わんちっち",
     "slug": "wanchicchi",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "jp.example.wanchicchi"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FFF4E4",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "jp.example.wanchicchi"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
-    }
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "name": "わんちっち"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "思い出のわんちゃんの写真を撮影して、子犬の姿を再現するために使います。",
+          "photosPermission": "思い出のわんちゃんの写真を選んで、子犬の姿を再現するために使います。"
+        }
+      ]
+    ],
+    "scheme": "wanchicchi"
   }
 }
