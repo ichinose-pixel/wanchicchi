@@ -9,6 +9,7 @@ import { rename, setGrowthPaused, skipTime } from "../lib/game";
 import { APP_CONFIG } from "../lib/config";
 import { cancelReminders, requestPermission } from "../lib/notify";
 import { clearSettings, useSettings } from "../lib/settings";
+import { clearPhotos } from "../lib/photos";
 import { usePet } from "../lib/store";
 import { C } from "../lib/theme";
 
@@ -38,6 +39,7 @@ export default function Settings() {
   const reset = async () => {
     await cancelReminders().catch(() => {});
     await clearSettings().catch(() => {});
+    await clearPhotos().catch(() => {});
     setPet(null);
     router.dismissAll?.();
     router.replace("/");

@@ -1,12 +1,14 @@
 import { Redirect, router } from "expo-router";
-import { useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Puppy } from "../components/Puppy";
 import { moodOf, STAGES } from "../lib/game";
 import { MILESTONES } from "../lib/milestones";
 import { usePet } from "../lib/store";
 import { C } from "../lib/theme";
+import { deletePhoto, loadPhotos, type Photo } from "../lib/photos";
+import { SOUVENIRS } from "../lib/souvenirs";
 import { allShots, GROUP_LABEL, hasPhotos, SHOT_LABEL, type Group } from "../media/catalog";
 
 const fmt = (t: number) => {
@@ -17,6 +19,17 @@ const fmt = (t: number) => {
 export default function Album() {
   const { ready, pet } = usePet();
   const [diaryAll, setDiaryAll] = useState(false);
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [big, setBig] = useState<Photo | null>(null);
+  useEffect(() => {
+    loadPhotos().then(setPhotos).catch(() => {});
+  }, []);
+  const remove = (p: Photo) => {
+    const go = () => deletePhoto(p.id).then((list) => (setPhotos(list), setBig(null)));
+    if (Platform.OS === "web") {
+      if (globalThis.confirm?.("この写真を消しますか？") ?? true) go();
+    } else Alert.alert("この写真を消しますか？", "", [{ text: "やめる", style: "cancel" }, { text: "消す", style: "destructive", onPress: go }]);
+  };
   if (!ready) return null;
   if (!pet) return <Redirect href="/" />;
 
@@ -78,6 +91,41 @@ export default function Album() {
           </View>
         )}
 
+        <Text style={s.h2}>撮った写真 {photos.length ? `（${photos.length}枚）` : ""}</Text>
+        {photos.length ? (
+          <View style={s.grid}>
+            {photos.map((p) => (
+              <Pressable key={p.id} style={s.cell} onPress={() => setBig(p)} accessibilityRole="button" accessibilityLabel={`${fmt(p.at)}の写真`}>
+                <View style={[s.cellImg, { aspectRatio: 1 }]}>
+                  <Image source={{ uri: p.uri }} style={s.cellPhoto} resizeMode="cover" />
+                </View>
+                <Text style={s.cellText}>{fmt(p.at)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : (
+          <Text style={s.rowB}>3Dの画面の左下のボタンで、{pet.name}の写真が撮れます。</Text>
+        )}
+
+        <Text style={s.h2}>
+          おみやげ図鑑 {SOUVENIRS.filter((x) => pet.souvenirs[x.id]).length} / {SOUVENIRS.length}
+        </Text>
+        <View style={s.grid}>
+          {SOUVENIRS.map((x) => {
+            const n = pet.souvenirs[x.id] ?? 0;
+            return (
+              <View key={x.id} style={[s.souv, !n && s.locked]}>
+                <Text style={[s.souvH, !n && { color: "#B9A48F" }]} numberOfLines={2}>
+                  {n ? x.label : "？？？"}
+                </Text>
+                <Text style={s.souvB} numberOfLines={3}>
+                  {n ? `${x.text}（${n}回）` : x.months ? `${x.months.join("・")}月に見つかるかも` : x.hours ? `${x.hours[0]}時〜${x.hours[1]}時ごろ` : x.rare ? "めったに見つからない" : "おさんぽで見つかる"}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+
         <View style={s.figures}>
           {figures.map(([l, n]) => (
             <View key={l} style={s.fig}>
@@ -122,6 +170,17 @@ export default function Album() {
           })}
         </View>
       </ScrollView>
+      {big ? (
+        <Pressable style={s.viewer} onPress={() => setBig(null)} accessibilityRole="button" accessibilityLabel="とじる">
+          <Image source={{ uri: big.uri }} style={s.viewerImg} resizeMode="contain" />
+          <View style={s.viewerBar}>
+            <Text style={s.viewerText}>{fmt(big.at)}</Text>
+            <Pressable onPress={() => remove(big)} hitSlop={10} accessibilityRole="button">
+              <Text style={[s.viewerText, { color: "#FFB4A8" }]}>消す</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -160,4 +219,11 @@ const s = StyleSheet.create({
   medalText: { fontSize: 18, fontWeight: "900", color: "#CDB8A4" },
   rowH: { fontSize: 16, fontWeight: "800", color: C.ink },
   rowB: { fontSize: 14, color: C.sub, marginTop: 2 },
+  souv: { width: "31.5%", minHeight: 96, backgroundColor: "#fff", borderRadius: 14, padding: 10, gap: 4 },
+  souvH: { fontSize: 14, fontWeight: "900", color: C.ink },
+  souvB: { fontSize: 11, color: C.sub, lineHeight: 15 },
+  viewer: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(20,14,10,0.92)", justifyContent: "center", padding: 12 },
+  viewerImg: { width: "100%", height: "80%" },
+  viewerBar: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 8, marginTop: 12 },
+  viewerText: { color: "#fff", fontSize: 16, fontWeight: "800" },
 });

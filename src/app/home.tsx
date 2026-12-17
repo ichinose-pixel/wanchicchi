@@ -1,6 +1,6 @@
 import * as Haptics from "expo-haptics";
 import { Redirect, router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ActionIcon } from "../components/Icons";
@@ -18,6 +18,10 @@ import type { Command } from "../three/brain";
 import { DogWorld, type WorldCommand } from "../three/DogWorld";
 import { modelFor } from "../three/models";
 import { Safe3D } from "../three/Safe3D";
+import type { Capture } from "../three/DogWorld";
+import { OutfitSheet, TrickSheet } from "../components/Sheets";
+import { practice, TRICKS, type TrickId } from "../lib/tricks";
+import { savePhoto } from "../lib/photos";
 
 /** お世話のあと数秒だけ見せる場面 */
 const ACTION_SCENE: Record<ActionId, Scene> = { feed: "eat", treat: "happy", play: "play", walk: "walk", bath: "bath", sleep: "sleep", pet: "pet" };
@@ -48,6 +52,10 @@ export default function Home() {
   const [failed3d, setFailed3d] = useState<string | null>(null);
   const fail3d = (e: unknown) => setFailed3d(e instanceof Error ? e.message : String(e));
   const [worldCmd, setWorldCmd] = useState<WorldCommand | null>(null);
+  const [sheet, setSheet] = useState<"trick" | "outfit" | null>(null);
+  const capture = useRef<Capture | null>(null);
+  const onCapture = useCallback((c: Capture) => (capture.current = c), []);
+  const [flash, setFlash] = useState(0);
 
   const mood = pet ? moodOf(pet) : "normal";
   const petRef = useRef(pet);
@@ -130,6 +138,31 @@ export default function Home() {
     }
   };
 
+  const tryTrick = (id: TrickId) => {
+    setSheet(null);
+    const r = practice(pet, id);
+    setPet(r.pet);
+    speak(`${TRICKS.find((t) => t.id === id)!.call}　${r.say}`, 3200);
+    if (show3d) send({ type: "trick", trick: r.did });
+    if (r.ok) {
+      hop();
+      setHearts((h) => [...h, Date.now()]);
+    }
+    if (native && settings.haptics) Haptics.impactAsync(r.ok ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  };
+
+  const shoot = async () => {
+    const uri = await capture.current?.();
+    if (!uri) {
+      speak("うまく撮れなかったみたい…");
+      return;
+    }
+    setFlash(Date.now());
+    await savePhoto(uri).catch(() => {});
+    speak("パシャ！アルバムに入れたよ");
+    if (native && settings.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  };
+
   const days = ageDays(pet);
   const together = dayNumber(pet, nowFor(pet));
   const treats = treatsLeft(pet);
@@ -165,7 +198,7 @@ export default function Home() {
         {show3d && model ? (
           <View style={s.stage3d}>
             <Safe3D onError={fail3d}>
-              <DogWorld model={model} ageDays={ageDays(pet)} mood={mood} cmd={worldCmd} onPet={() => run("pet")} onError={fail3d} />
+              <DogWorld model={model} ageDays={ageDays(pet)} mood={mood} cmd={worldCmd} onPet={() => run("pet")} onError={fail3d} outfit={pet.outfit} onCapture={onCapture} />
             </Safe3D>
             {say ? (
               <View style={s.bubble} pointerEvents="none">
@@ -182,6 +215,10 @@ export default function Home() {
               {pet.name}をタップでなでる・床をタップで呼ぶ
             </Text>
             {photo ? <ViewToggle is3d onPress={() => setView3d(false)} /> : null}
+            <Pressable onPress={shoot} style={s.shutter} accessibilityRole="button" accessibilityLabel="写真を撮る" hitSlop={8}>
+              <View style={s.shutterIn} />
+            </Pressable>
+            {flash ? <Flash key={flash} /> : null}
           </View>
         ) : shot ? (
           <Pressable onPress={() => run("pet")} accessibilityRole="button" accessibilityLabel={`${pet.name}をなでる`}>
@@ -277,10 +314,21 @@ export default function Home() {
             </Pressable>
           ))}
         </View>
+        <View style={s.subRow}>
+          <Pressable onPress={() => setSheet("trick")} style={s.sub} accessibilityRole="button">
+            <Text style={s.subText}>しつけ・芸</Text>
+          </Pressable>
+          <Pressable onPress={() => setSheet("outfit")} style={s.sub} accessibilityRole="button">
+            <Text style={s.subText}>きせかえ</Text>
+          </Pressable>
+        </View>
         <Text style={s.bond}>
           なかよし度 {pet.bond}・年齢 {days.toFixed(1)}日
         </Text>
       </ScrollView>
+
+      <TrickSheet pet={pet} days={days} visible={sheet === "trick"} onClose={() => setSheet(null)} onTry={tryTrick} />
+      <OutfitSheet pet={pet} visible={sheet === "outfit"} onClose={() => setSheet(null)} onPick={(kind, id) => setPet((p) => ({ ...p, outfit: { ...p.outfit, [kind]: id } }))} />
 
       <Modal visible={!!celebrating} transparent animationType="fade" onRequestClose={() => celebrating && setPet((p) => clearCelebration(p, celebrating.id))}>
         <View style={s.modalBack}>
@@ -312,6 +360,15 @@ function ViewToggle({ is3d, onPress }: { is3d: boolean; onPress: () => void }) {
       <Text style={s.toggleText}>{is3d ? "しゃしん" : "3D"}</Text>
     </Pressable>
   );
+}
+
+/** シャッターの白い光 */
+function Flash() {
+  const v = useRef(new Animated.Value(0.85)).current;
+  useEffect(() => {
+    Animated.timing(v, { toValue: 0, duration: 450, useNativeDriver: native }).start();
+  }, [v]);
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#fff", opacity: v }]} />;
 }
 
 function Heart({ onDone }: { onDone: () => void }) {
@@ -367,6 +424,11 @@ const s = StyleSheet.create({
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 10, justifyContent: "space-between" },
   action: { flexGrow: 1, flexBasis: "30%", minWidth: 90, minHeight: 72, backgroundColor: "#fff", borderRadius: 18, alignItems: "center", justifyContent: "center", gap: 4 },
   actionText: { fontSize: 13, fontWeight: "800", color: C.ink },
+  shutter: { position: "absolute", bottom: 34, left: 12, width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.85)", alignItems: "center", justifyContent: "center", zIndex: 3 },
+  shutterIn: { width: 30, height: 30, borderRadius: 15, borderWidth: 3, borderColor: C.ink },
+  subRow: { flexDirection: "row", gap: 10 },
+  sub: { flex: 1, minHeight: 48, backgroundColor: "#fff", borderRadius: 16, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#FFD9C9" },
+  subText: { fontSize: 14, fontWeight: "900", color: C.ink },
   bond: { textAlign: "center", fontSize: 13, color: C.sub },
   tip: { backgroundColor: "#fff", borderRadius: 20, padding: 16, gap: 4, borderWidth: 2, borderColor: "#FFD9C9" },
   tipH: { fontSize: 16, fontWeight: "900", color: C.ink, marginBottom: 2 },

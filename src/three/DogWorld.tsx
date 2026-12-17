@@ -18,6 +18,11 @@ import { ADULT_SHAPE, growth } from "./models";
 import { addFur, type FurOptions } from "./fur";
 import { food, Room } from "./Room";
 import { blobShadow, tennisBall } from "./textures";
+import { dressUp } from "./outfit3d";
+import { Platform } from "react-native";
+
+export type Capture = () => Promise<string | null>;
+type Outfit = { collar: string | null; bandana: string | null };
 
 export type WorldCommand = { n: number; c: Command };
 
@@ -30,9 +35,13 @@ type Props = {
   cmd: WorldCommand | null;
   onPet: () => void;
   onError?: (e: unknown) => void;
+  /** 首輪とバンダナ */
+  outfit?: Outfit;
+  /** 写真を撮る関数を受け取る（撮影モード） */
+  onCapture?: (capture: Capture) => void;
 };
 
-export function DogWorld({ model, ageDays, mood, cmd, onPet, onError }: Props) {
+export function DogWorld({ model, ageDays, mood, cmd, onPet, onError, outfit, onCapture }: Props) {
   const gltf = useGltf(model, onError);
   const night = mood === "sleeping" || mood === "sleepy";
   return (
@@ -40,7 +49,7 @@ export function DogWorld({ model, ageDays, mood, cmd, onPet, onError }: Props) {
       shadows={{ type: THREE.VSMShadowMap }}
       dpr={[1, 2]}
       camera={{ position: [0, 0.8, 1.7], fov: 42, near: 0.05, far: 30 }}
-      gl={{ antialias: true }}
+      gl={{ antialias: true, preserveDrawingBuffer: Platform.OS === "web" }}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.0;
@@ -51,9 +60,29 @@ export function DogWorld({ model, ageDays, mood, cmd, onPet, onError }: Props) {
       <Environment night={night} />
       <Lights night={night} />
       <Room night={night} />
-      {gltf ? <World gltf={gltf} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} /> : null}
+      {gltf ? <World gltf={gltf} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} outfit={outfit} /> : null}
+      {onCapture ? <Camera onCapture={onCapture} /> : null}
     </Canvas>
   );
+}
+
+/** 撮影：いまの画面を JPEG にする（web は data URI、スマホは一時ファイルの URI） */
+function Camera({ onCapture }: { onCapture: (c: Capture) => void }) {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => {
+    onCapture(async () => {
+      try {
+        gl.render(scene, camera);
+        if (Platform.OS === "web") return gl.domElement.toDataURL("image/jpeg", 0.88);
+        const { GLView } = await import("expo-gl");
+        const snap = await GLView.takeSnapshotAsync(gl.getContext() as never, { format: "jpeg", compress: 0.88 });
+        return typeof snap.uri === "string" ? snap.uri : null;
+      } catch {
+        return null;
+      }
+    });
+  }, [gl, scene, camera, onCapture]);
+  return null;
 }
 
 /** 部屋の照り返し（金属の皿や毛のつやに映り込む、やわらかい光） */
@@ -118,7 +147,7 @@ const PAWS = ["handL", "handR", "footL", "footR"];
 
 type Bones = Record<"head" | "neck" | "spine" | "chest" | "forearmL" | "forearmR" | "handL" | "handR" | "shinL" | "shinR" | "footL" | "footR", THREE.Bone | undefined>;
 
-function World({ gltf, ageDays, mood, cmd, onPet }: { gltf: GLTF; ageDays: number; mood: Mood; cmd: WorldCommand | null; onPet: () => void }) {
+function World({ gltf, ageDays, mood, cmd, onPet, outfit }: { gltf: GLTF; ageDays: number; mood: Mood; cmd: WorldCommand | null; onPet: () => void; outfit?: Outfit }) {
   const dog = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const ball = useRef<THREE.Mesh>(null);
@@ -176,6 +205,7 @@ function World({ gltf, ageDays, mood, cmd, onPet }: { gltf: GLTF; ageDays: numbe
     return out;
   }, [gltf, mixer]);
   const playing = useRef<Clip | null>(null);
+  useEffect(() => dressUp(model, outfit ?? { collar: null, bandana: null }), [model, outfit?.collar, outfit?.bandana]);
 
   // ボール（床にある / くわえている / 飛んでいる）
   const ballState = useRef<{ mode: "floor" | "mouth" | "fly"; at: Vec; from?: THREE.Vector3; t?: number }>({ mode: "floor", at: { x: 0.7, z: -0.85 } });

@@ -144,6 +144,9 @@ describe("保存データ", () => {
     delete old.celebrate;
     delete old.visits;
     delete old.seen;
+    delete old.tricks;
+    delete old.souvenirs;
+    delete old.outfit;
     const counts = { ...old.counts! } as Partial<Pet["counts"]>;
     delete counts.treat;
     old.counts = counts as Pet["counts"];
@@ -152,6 +155,9 @@ describe("保存データ", () => {
     assert.equal(p.counts.treat, 0);
     assert.equal(p.adoptedAt, NOON);
     assert.deepEqual(p.milestones, []);
+    assert.deepEqual(p.tricks, {});
+    assert.deepEqual(p.souvenirs, {});
+    assert.equal(p.outfit.collar, "collar-red");
   });
 
   it("壊れたデータは読まない", () => {

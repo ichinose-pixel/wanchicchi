@@ -5,7 +5,10 @@
 import type { Mood } from "../lib/types";
 
 /** GLB に入っている動きの名前（scripts/dog3d/rig.py と同じ） */
-export type Clip = "idle" | "walk" | "run" | "sit" | "lie" | "sleep" | "eat" | "wag" | "shake";
+export type Clip = "idle" | "walk" | "run" | "sit" | "lie" | "sleep" | "eat" | "wag" | "shake" | "paw" | "bow";
+
+/** しつけ・芸（src/lib/tricks.ts と同じ）。tilt は「わからなくて首をかしげる」 */
+export type Trick = "sit" | "down" | "paw" | "wait" | "spin" | "tilt";
 
 export type Vec = { x: number; z: number };
 
@@ -38,13 +41,16 @@ export type Command =
   | { type: "walk" }
   | { type: "bath" }
   | { type: "sleep" }
-  | { type: "wake" };
+  | { type: "wake" }
+  | { type: "trick"; trick: Trick };
 
 /** いまやっていること */
 type Task =
   | { kind: "rest"; clip: Clip; secs: number; until?: number; face?: Vec }
   | { kind: "go"; to: Vec; run: boolean; then: Task[] }
-  | { kind: "event"; name: BrainEvent; then?: never };
+  | { kind: "event"; name: BrainEvent; then?: never }
+  /** その場でくるっと一回転 */
+  | { kind: "spin"; left: number };
 
 /** 描画側に知らせる出来事（ボールをくわえる、ごはんを食べ終える など） */
 export type BrainEvent = "pickBall" | "dropBall" | "ateFood" | "bubbles" | "lapDone";
@@ -87,6 +93,14 @@ export const setSize = (b: BrainState, size: number): BrainState => (b.size === 
 const rest = (clip: Clip, secs: number, face?: Vec): Task => ({ kind: "rest", clip, secs, face });
 const go = (to: Vec, run = false, then: Task[] = []): Task => ({ kind: "go", to, run, then });
 const event = (name: BrainEvent): Task => ({ kind: "event", name });
+const TRICK_TASKS: Record<Trick, Task[]> = {
+  sit: [rest("sit", 2.4, { x: 0, z: 5 }), rest("wag", 1.2, { x: 0, z: 5 })],
+  down: [rest("lie", 2.8, { x: 0, z: 5 }), rest("wag", 1.0, { x: 0, z: 5 })],
+  paw: [rest("paw", 1.6, { x: 0, z: 5 }), rest("sit", 0.8, { x: 0, z: 5 }), rest("wag", 1.0, { x: 0, z: 5 })],
+  wait: [rest("sit", 4.0, { x: 0, z: 5 }), rest("wag", 1.4, { x: 0, z: 5 })],
+  spin: [{ kind: "spin", left: Math.PI * 2 }, rest("wag", 1.4, { x: 0, z: 5 })],
+  tilt: [rest("sit", 1.8, { x: 0, z: 5 }), rest("idle", 0.8, { x: 0, z: 5 })],
+};
 const CAMERA: Vec = { x: 0, z: 5 };
 
 /** 体の半分ほど（鼻先からおしりまで 0.42m × 大きさ の半分）を壁から離す */
@@ -163,7 +177,7 @@ export function command(b: BrainState, c: Command): BrainState {
       break;
     case "play": {
       const ball = clampToRoom(c.ball, b.size);
-      queue = [go(ball, true), event("pickBall"), go(ROOM.front, true), event("dropBall"), rest("wag", 2.2, CAMERA)];
+      queue = [rest("bow", 0.9, CAMERA), go(ball, true), event("pickBall"), go(ROOM.front, true), event("dropBall"), rest("wag", 2.2, CAMERA)];
       break;
     }
     case "walk":
@@ -183,6 +197,11 @@ export function command(b: BrainState, c: Command): BrainState {
       break;
     case "sleep":
       queue = [go(ROOM.bed, false), rest("lie", 1.5, { x: 0, z: 1 }), rest("sleep", 1e9, { x: 0, z: 1 })];
+      break;
+    case "trick":
+      // 手前（飼い主の前）に来てから芸をする
+      queue = [...(dist(b.pos, ROOM.front) > 0.5 ? [go(ROOM.front, dist(b.pos, ROOM.front) > 1)] : []), ...TRICK_TASKS[c.trick].map((t) => ({ ...t }))];
+      if (asleep) queue = [rest("idle", 1.2, CAMERA), ...queue];
       break;
     case "wake":
       queue = asleep ? [rest("idle", 1.5, CAMERA)] : b.queue;
@@ -215,6 +234,13 @@ export function step(b: BrainState, dt: number, rand: () => number = Math.random
   if (task.kind === "event") {
     events.push(task.name);
     return { b: { ...s, queue: s.queue.slice(1) }, events };
+  }
+
+  if (task.kind === "spin") {
+    const turn = Math.min(task.left, 5.5 * dt);
+    const left = task.left - turn;
+    const queue = left <= 0 ? s.queue.slice(1) : [{ ...task, left }, ...s.queue.slice(1)];
+    return { b: { ...s, yaw: wrap(s.yaw + turn), clip: "walk", queue }, events };
   }
 
   if (task.kind === "rest") {

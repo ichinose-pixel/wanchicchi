@@ -55,6 +55,12 @@ export type Pet = {
   celebrate: string[];
   /** 会いに来た日の記録（連続日数） */
   visits: { last: string; streak: number; best: number; total: number };
+  /** しつけ・芸の練習回数（src/lib/tricks.ts の TrickId ごと） */
+  tricks: Partial<Record<"sit" | "down" | "paw" | "wait" | "spin", number>>;
+  /** おさんぽのおみやげ（id ごとの数） */
+  souvenirs: Record<string, number>;
+  /** 身につけているもの（src/lib/outfits.ts の id） */
+  outfit: { collar: string | null; bandana: string | null };
 };
 
 export type Counts = { feed: number; play: number; pet: number; bath: number; walk: number; treat: number };

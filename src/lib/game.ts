@@ -1,4 +1,5 @@
 import { MILESTONES } from "./milestones";
+import { findSouvenir, type Souvenir } from "./souvenirs";
 import type { DogTraits, Mood, Pet, Stage, Stats } from "./types";
 
 const HOUR = 3600_000;
@@ -67,6 +68,9 @@ export function createPet(name: string, traits: DogTraits, photo: string | null,
     milestones: [],
     celebrate: [],
     visits: { last: dayKey(now), streak: 1, best: 1, total: 1 },
+    tricks: {},
+    souvenirs: {},
+    outfit: { collar: "collar-red", bandana: null },
   };
 }
 
@@ -96,6 +100,9 @@ export function migrate(raw: unknown): Pet | null {
     milestones: p.milestones ?? [],
     celebrate: p.celebrate ?? [],
     visits: p.visits ?? { last: dayKey(last), streak: 1, best: 1, total: 1 },
+    tricks: p.tricks ?? {},
+    souvenirs: p.souvenirs ?? {},
+    outfit: p.outfit ?? { collar: "collar-red", bandana: null },
   };
 }
 
@@ -168,12 +175,12 @@ export function moodOf(pet: Pet, now = nowFor(pet)): Mood {
   return "normal";
 }
 
-function log(pet: Pet, at: number, text: string): Pet {
+export function log(pet: Pet, at: number, text: string): Pet {
   return { ...pet, diary: [{ at, text }, ...pet.diary].slice(0, 1000) };
 }
 
 export type ActionId = "feed" | "treat" | "play" | "pet" | "bath" | "walk" | "sleep";
-export type ActionResult = { pet: Pet; say: string; ok: boolean };
+export type ActionResult = { pet: Pet; say: string; ok: boolean; souvenir?: Souvenir };
 
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 
@@ -246,8 +253,14 @@ export function act(pet: Pet, id: ActionId): ActionResult {
       s.clean = clamp(s.clean - 10);
       counts.walk++;
       const find = pick(WALK_FINDS);
-      const r = done({ lastWalkAt: now }, `さんぽ たのしかった！`, firstToday ? 8 : 4);
-      return { ...r, pet: log(r.pet, now, `おさんぽで${find}。`), say: `${find}よ！` };
+      // おみやげを持って帰ってくる（季節と時間で変わる）
+      const gift = findSouvenir(now, p.souvenirs);
+      const isNew = !p.souvenirs[gift.id];
+      const souvenirs = { ...p.souvenirs, [gift.id]: (p.souvenirs[gift.id] ?? 0) + 1 };
+      const r = done({ lastWalkAt: now, souvenirs }, `さんぽ たのしかった！`, firstToday ? 8 : 4);
+      let logged = log(r.pet, now, `おさんぽで${find}。`);
+      logged = log(logged, now, `おみやげ：${gift.label}。${gift.text}。`);
+      return { ...r, pet: logged, say: isNew ? `おみやげ！「${gift.label}」` : `${find}よ！`, souvenir: gift };
     }
     case "sleep":
       if (s.energy > 85) return no("まだあそびたい！");
