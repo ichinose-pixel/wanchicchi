@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Image, Platform, StyleSheet, View, type ImageSourcePropType } from "react-native";
 import type { Shot } from "../media/catalog";
 
@@ -10,18 +10,25 @@ const native = Platform.OS !== "web";
  * - ゆっくりしたズーム（ケン・バーンズ）と、呼吸のような微かな伸縮
  */
 export function PhotoStage({ shot, children }: { shot: Shot; children?: React.ReactNode }) {
-  const [layers, setLayers] = useState<{ cur: Shot; prev: Shot | null }>({ cur: shot, prev: null });
-  const fade = useRef(new Animated.Value(1)).current;
+  const [layers, setLayers] = useState<{ cur: Shot; prev: Shot | null; fade: Animated.Value }>(() => ({
+    cur: shot,
+    prev: null,
+    fade: new Animated.Value(1),
+  }));
   const drift = useRef(new Animated.Value(0)).current;
   const breathe = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (shot.key === layers.cur.key) return;
-    setLayers((l) => ({ cur: shot, prev: l.cur }));
-    fade.setValue(0);
-    Animated.timing(fade, { toValue: 1, duration: 550, easing: Easing.out(Easing.quad), useNativeDriver: native }).start(() =>
-      setLayers((l) => ({ ...l, prev: null })),
-    );
+    // 場面ごとに新しいフェード値を作る（途中で中断されても前の値に引きずられない）
+    const fade = new Animated.Value(0);
+    setLayers((l) => ({ cur: shot, prev: l.cur, fade }));
+    const anim = Animated.timing(fade, { toValue: 1, duration: 550, easing: Easing.out(Easing.quad), useNativeDriver: native });
+    anim.start(() => {
+      fade.setValue(1);
+      setLayers((l) => (l.fade === fade ? { ...l, prev: null } : l));
+    });
+    return () => anim.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shot.key]);
 
@@ -43,11 +50,16 @@ export function PhotoStage({ shot, children }: { shot: Shot; children?: React.Re
     };
   }, [drift, breathe]);
 
-  const scale = Animated.add(
-    drift.interpolate({ inputRange: [0, 1], outputRange: [1.02, 1.08] }),
-    breathe.interpolate({ inputRange: [0, 1], outputRange: [0, 0.006] }),
+  const { scale, translateY } = useMemo(
+    () => ({
+      scale: Animated.add(
+        drift.interpolate({ inputRange: [0, 1], outputRange: [1.02, 1.08] }),
+        breathe.interpolate({ inputRange: [0, 1], outputRange: [0, 0.006] }),
+      ),
+      translateY: drift.interpolate({ inputRange: [0, 1], outputRange: [0, -10] }),
+    }),
+    [drift, breathe],
   );
-  const translateY = drift.interpolate({ inputRange: [0, 1], outputRange: [0, -10] });
 
   const img = (src: ImageSourcePropType, key: string, opacity?: Animated.AnimatedInterpolation<number> | Animated.Value) => (
     <Animated.View key={key} style={[StyleSheet.absoluteFill, opacity ? { opacity } : null, { transform: [{ scale }, { translateY }] }]}>
@@ -58,7 +70,7 @@ export function PhotoStage({ shot, children }: { shot: Shot; children?: React.Re
   return (
     <View style={s.frame}>
       {layers.prev && img(layers.prev.source, `p-${layers.prev.key}`)}
-      {img(layers.cur.source, `c-${layers.cur.key}`, fade)}
+      {img(layers.cur.source, `c-${layers.cur.key}`, layers.fade)}
       {children}
     </View>
   );

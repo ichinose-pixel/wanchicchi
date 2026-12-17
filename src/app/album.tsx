@@ -50,7 +50,9 @@ export default function Album() {
                 const open = seen.has(x.key);
                 return (
                   <View key={x.key} style={s.cell}>
-                    {open ? <Image source={x.source} style={s.cellImg} /> : <View style={[s.cellImg, s.locked]}><Text style={s.lockedText}>？</Text></View>}
+                    <View style={[s.cellImg, !open && s.locked]}>
+                      {open ? <Image source={x.source} style={s.cellPhoto} resizeMode="cover" /> : <Text style={s.lockedText}>？</Text>}
+                    </View>
                     <Text style={s.cellText} numberOfLines={1}>
                       {open ? `${GROUP_LABEL[g as Group]}・${SHOT_LABEL[sc] ?? sc}` : "まだ見ていない"}
                     </Text>
@@ -149,7 +151,8 @@ const s = StyleSheet.create({
   caption: { fontSize: 13, fontWeight: "700", color: C.sub, textAlign: "center" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   cell: { width: "31.5%", gap: 4 },
-  cellImg: { width: "100%", aspectRatio: 3 / 4, borderRadius: 14 },
+  cellImg: { width: "100%", aspectRatio: 3 / 4, borderRadius: 14, overflow: "hidden", backgroundColor: "#EFE2D2" },
+  cellPhoto: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
   locked: { backgroundColor: "#EFE2D2", alignItems: "center", justifyContent: "center" },
   lockedText: { fontSize: 24, fontWeight: "900", color: "#CDB8A4" },
   cellText: { fontSize: 13, color: C.sub, fontWeight: "700" },
