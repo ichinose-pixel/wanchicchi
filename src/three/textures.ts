@@ -208,3 +208,26 @@ export const leaf = () =>
       return mul(base, (0.85 + v * 0.25) * vein);
     });
   });
+
+/**
+ * 毛の生え方（1画素が1本の毛。値が大きいほど長い毛）。
+ * 毛皮の殻（シェル）を重ねて描くときに、各層でこの値より低い所を抜いて、毛の束に見せる。
+ */
+export const furStrands = () =>
+  cached("fur", () => {
+    const N = 256;
+    const r = rng(77);
+    const data = new Uint8Array(N * N * 4);
+    for (let i = 0; i < N * N; i++) {
+      const v = r() ** 0.7 * 255;
+      data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = v;
+      data[i * 4 + 3] = 255;
+    }
+    const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    return tex;
+  });

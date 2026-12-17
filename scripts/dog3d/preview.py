@@ -11,11 +11,12 @@ w=bpy.data.worlds.new("w"); w.use_nodes=True; w.node_tree.nodes["Background"].in
 bpy.ops.mesh.primitive_plane_add(size=4)
 sun=bpy.data.objects.new("s",bpy.data.lights.new("s","SUN")); sun.data.energy=3; sun.rotation_euler=(0.6,0.2,0.5); sc.collection.objects.link(sun)
 cam=bpy.data.objects.new("c",bpy.data.cameras.new("c")); sc.collection.objects.link(cam); sc.camera=cam
-pos={"top":(0.01,0.0,1.3),"side":(1.1,0,0.25),"front":(0,-1.1,0.3),"persp":(0.8,-0.8,0.5),"back":(0,1.1,0.4)}[view]
+pos={"face":(0.25,-0.6,0.36),"top":(0.01,0.0,1.3),"side":(1.1,0,0.25),"front":(0,-1.1,0.3),"persp":(0.8,-0.8,0.5),"back":(0,1.1,0.4)}[view]
 cam.location=pos
-d=Vector((0,0,0.15))-Vector(pos); cam.rotation_euler=d.to_track_quat('-Z','Y').to_euler()
+tgt=Vector((0,-0.15,0.3)) if view=='face' else Vector((0,0,0.15))
+d=tgt-Vector(pos); cam.rotation_euler=d.to_track_quat('-Z','Y').to_euler()
 cam.data.lens=50
-sc.render.engine="CYCLES"; sc.cycles.samples=10; sc.cycles.device="CPU"
+sc.render.engine="CYCLES"; sc.cycles.samples=int(a[4]) if len(a)>4 else 10; sc.cycles.device="CPU"
 sc.render.resolution_x=360; sc.render.resolution_y=300
 rig.animation_data_create()
 for tr in list(rig.animation_data.nla_tracks): rig.animation_data.nla_tracks.remove(tr)

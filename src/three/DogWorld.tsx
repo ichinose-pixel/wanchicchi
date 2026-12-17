@@ -15,6 +15,7 @@ import type { Mood } from "../lib/types";
 import { command, createBrain, dist, ROOM, setMood, setSize, step, type BrainEvent, type BrainState, type Clip, type Command, type Vec } from "./brain";
 import { useGltf } from "./load";
 import { ADULT_SHAPE, growth } from "./models";
+import { addFur, type FurOptions } from "./fur";
 import { food, Room } from "./Room";
 import { blobShadow, tennisBall } from "./textures";
 
@@ -147,7 +148,12 @@ function World({ gltf, ageDays, mood, cmd, onPet }: { gltf: GLTF; ageDays: numbe
         sheenColor: new THREE.Color("#FFD9B0"),
         envMapIntensity: 0.7,
       });
+      mesh.raycast = () => {}; // タップは見えない箱で受ける（細かい形との当たり判定は重い）
     });
+    const bodies: THREE.SkinnedMesh[] = [];
+    m.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && bodies.push(o as THREE.SkinnedMesh));
+    const shells = bodies.flatMap((b) => addFur(b, FUR));
+    m.userData.shells = shells;
     return m;
   }, [gltf]);
   const bones = useMemo(() => {
@@ -204,6 +210,19 @@ function World({ gltf, ageDays, mood, cmd, onPet }: { gltf: GLTF; ageDays: numbe
 
   const tmp = useMemo(() => ({ v: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0) }), []);
 
+  // 動きが重い端末では、毛の層を半分に減らす（最初の数秒の描画時間で判断）
+  const perf = useRef({ t: 0, frames: 0, done: false });
+  useFrame((_, dtRaw) => {
+    const P = perf.current;
+    if (!P.done) {
+      P.t += dtRaw;
+      P.frames++;
+      if (P.t > 4) {
+        P.done = true;
+        if (P.t / P.frames > 1 / 30) (model.userData.shells as THREE.Object3D[]).forEach((sh, i) => (sh.visible = i % 2 === 1));
+      }
+    }
+  });
   useFrame((_, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1);
     const r = step(brain.current, dt);
@@ -340,6 +359,8 @@ function World({ gltf, ageDays, mood, cmd, onPet }: { gltf: GLTF; ageDays: numbe
 }
 
 const BALL_R = 0.034;
+/** 毛皮の設定（子犬のふわふわの毛。長さはモデルの単位で、全長 0.42 に対して） */
+const FUR: FurOptions = { layers: 14, length: 0.011, density: 1.1 };
 const emptyBones: Record<keyof Bones, true> = { head: true, neck: true, spine: true, chest: true, forearmL: true, forearmR: true, handL: true, handR: true, shinL: true, shinR: true, footL: true, footR: true };
 
 /** 骨の付け根の位置を、元の長さの k 倍にする（関節の位置をずらして伸ばす） */

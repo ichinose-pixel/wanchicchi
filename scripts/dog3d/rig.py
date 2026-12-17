@@ -50,6 +50,21 @@ cx = (body[:, 0].min() + body[:, 0].max()) / 2
 mesh.data.transform(Matrix.Scale(s, 4) @ Matrix.Translation((-cx, -(mn[1] + mx[1]) / 2, -mn[2])))
 mesh.data.update()
 
+# 読み込んだ形は、模様の継ぎ目（UV の切れ目）で頂点が分かれていて、そこで面の向きと重みが途切れて角ばって見える。
+# 同じ位置の頂点をつなぎ直し（模様の割り当てはそのまま）、なめらかな陰影にする
+import bmesh  # noqa: E402
+
+bm = bmesh.new()
+bm.from_mesh(mesh.data)
+before_v = len(bm.verts)
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+bm.to_mesh(mesh.data)
+bm.free()
+for poly in mesh.data.polygons:
+    poly.use_smooth = True
+mesh.data.update()
+print("merged verts", before_v, "->", len(mesh.data.vertices))
+
 # ---------------------------------------------------------------- テクスチャを軽くする
 # 毛の色（ベースカラー）は細かさが見た目を決めるので大きめに残し、ほかは軽くする
 base_imgs = set()
@@ -97,6 +112,23 @@ B = CFG.get("bones") or {
     "foot.L": ((-0.066, 0.17, 0.045), (-0.076, 0.13, 0.008), "shin.L"),
 }
 
+# 耳：頭のいちばん上の左右のかたまりを探して、付け根から先へ骨を通す
+if "ear.L" not in B:
+    pts = np.array([v.co[:] for v in mesh.data.vertices]) / k
+    head = pts[pts[:, 1] < -0.10]
+    top = head[head[:, 2] > head[:, 2].max() - CFG.get("ear_height", 0.05)]
+    mid = (head[:, 0].min() + head[:, 0].max()) / 2
+    gap = CFG.get("ear_gap", 0.018)
+    for side, sel in (("L", top[:, 0] < mid - gap), ("R", top[:, 0] > mid + gap)):
+        ear = top[sel]
+        if len(ear) < 20:
+            continue
+        tip = ear[np.argmax(ear[:, 2])]
+        base_z = ear[:, 2].min()
+        base = ear[ear[:, 2] < base_z + 0.012].mean(0)
+        B["ear." + side] = (tuple(base), tuple(tip), "head")
+        print("ear", side, base.round(3), tip.round(3))
+
 arm_data = bpy.data.armatures.new("DogRig")
 rig = bpy.data.objects.new("DogRig", arm_data)
 bpy.context.scene.collection.objects.link(rig)
@@ -131,9 +163,13 @@ def skin_by_regions():
     leg = np.array([("arm" in n or "fore" in n or "hand" in n or "thigh" in n or "shin" in n or "foot" in n) for n in names])
     front = np.array([("arm" in n or "fore" in n or "hand" in n) for n in names])
     right = np.array([n.endswith(".R") for n in names])
+    ear = np.array([n.startswith("ear.") for n in names])
+    ear_base_z = min((B[n][0][2] for n in names if n.startswith("ear.")), default=9) * k
     mid_y = 0.05 * k
     for i, p in enumerate(pts):
         d = D[i].copy()
+        if p[2] < ear_base_z - 0.004 * k or p[1] > -0.09 * k:
+            d[ear] = np.inf  # 耳の骨は頭の上の耳だけを動かす
         if p[2] < belly:  # 胴より下は足だけ。前後・左右で足を決める
             is_front = p[1] < mid_y
             is_right = p[0] > (0.025 if is_front else -0.005) * k
@@ -149,6 +185,17 @@ def skin_by_regions():
     W = np.exp(-(((D - Dm) / (0.018 * k)) ** 2))
     W[~np.isfinite(D)] = 0
     W /= W.sum(1, keepdims=True) + 1e-9
+    # 重みをとなりの頂点となじませる（関節のまわりが折れ曲がらず、肉が自然に伸び縮みするように）。耳はくっきり分けたまま
+    edges = np.array([e.vertices[:] for e in mesh.data.edges])
+    deg = np.bincount(edges.ravel(), minlength=len(pts)).astype(float)
+    keep = W[:, ear].copy()
+    for _ in range(CFG.get("smooth_repeat", 8)):
+        acc = np.zeros_like(W)
+        np.add.at(acc, edges[:, 0], W[edges[:, 1]])
+        np.add.at(acc, edges[:, 1], W[edges[:, 0]])
+        W = 0.5 * W + 0.5 * acc / np.maximum(deg, 1)[:, None]
+        W[:, ear] = keep
+        W /= W.sum(1, keepdims=True) + 1e-9
     for n in names:
         mesh.vertex_groups.new(name=n)
     for i in range(len(pts)):
@@ -160,6 +207,7 @@ def skin_by_regions():
 
 
 skin_by_regions()
+
 mod = mesh.modifiers.new("Armature", "ARMATURE")
 mod.object = rig
 mesh.parent = rig
@@ -218,7 +266,8 @@ def action(name, frames, cyclic=True):
     rig.animation_data_create()
     rig.animation_data.action = act
     for t, spec, loc in frames:
-        pose(1 + round(t * FPS), spec, loc)
+        ear = EARS.get(name)
+        pose(1 + round(t * FPS), {**ear(t), **spec} if ear else spec, loc)
     for fc in getattr(act, "fcurves", []) or []:
         if cyclic:
             fc.modifiers.new("CYCLES")
@@ -255,6 +304,28 @@ def merge(*specs):
     for s_ in specs:
         out.update(s_)
     return out
+
+
+def ears(back=0.0, twitch=0.0, t=0.0, hz=0.25):
+    """耳：back で後ろへ倒す（度）。twitch はときどきピクッと動かす大きさ"""
+    tw = twitch * max(0.0, math.sin(2 * math.pi * hz * t)) ** 12
+    return {"ear.L": (-back - tw, 0, 6 * tw / max(twitch, 1)), "ear.R": (-back, 0, 0)}
+
+
+# 動きごとの耳（動きの指定に耳がなければ、これを使う）
+EARS = {
+    "idle": lambda t: ears(0, 22, t, 0.25),
+    "walk": lambda t: ears(6),
+    "run": lambda t: ears(30),
+    "sit": lambda t: ears(0, 18, t, 1 / 3),
+    "lie": lambda t: ears(8, 15, t, 0.25),
+    "sleep": lambda t: ears(28),
+    "eat": lambda t: ears(10),
+    "wag": lambda t: ears(22),
+    "shake": lambda t: ears(10 + 25 * math.sin(2 * math.pi * 6 * t)),
+    "paw": lambda t: ears(12),
+    "bow": lambda t: ears(18),
+}
 
 
 def wag(t, amp=20, hz=1.2):
@@ -357,6 +428,20 @@ action("shake", series(0.7, 14, lambda t: (merge(
     {"chest": (0, 22 * math.sin(2 * math.pi * t * 6), 0), "spine": (0, -14 * math.sin(2 * math.pi * t * 6), 0),
      "hips": (0, 10 * math.sin(2 * math.pi * t * 6), 0), "neck": (0, 18 * math.sin(2 * math.pi * t * 6 + 0.5), 0)},
     wag(t, 30, 6)), None)))
+
+# お手：おすわりのまま、右の前足を差し出す
+action("paw", series(1.6, 16, lambda t: (merge(
+    SIT,
+    {"upperarm.R": (-32 + 95 * min(1, math.sin(math.pi * min(t, 1.6) / 1.6) * 1.6), 0, -8),
+     "forearm.R": (-25 * min(1, math.sin(math.pi * t / 1.6) * 1.6), 0, 0),
+     "chest": (6, 0, -6), "head": (-14, 10, 0)},
+    wag(t, 18, 2)), SIT_LOC), ), cyclic=False)
+
+# あそぼ！のポーズ：前足を伸ばして胸を下げ、おしりを上げる
+action("bow", series(1.2, 12, lambda t: (merge(
+    {"chest": (-14, 0, 0), "spine": (-6, 0, 0), "neck": (22, 0, 0), "head": (-6, 0, 0)},
+    limbs((50, 25, -20), (50, 25, -20), (0, 0, 0), (0, 0, 0)),
+    wag(t, 35, 3)), None)))
 
 # 休み姿勢に戻す
 for b in pb:
