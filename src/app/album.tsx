@@ -7,6 +7,7 @@ import { Button } from "../components/ui";
 import { moodOf, setGrowthPaused, skipTime, STAGES } from "../lib/game";
 import { usePet } from "../lib/store";
 import { C } from "../lib/theme";
+import { allShots, GROUP_LABEL, hasPhotos, SHOT_LABEL, type Group } from "../media/catalog";
 
 const fmt = (t: number) => {
   const d = new Date(t);
@@ -20,6 +21,9 @@ export default function Album() {
   if (!pet) return <Redirect href="/" />;
 
   const c = pet.counts;
+  const photo = hasPhotos(pet.dogId);
+  const shots = photo ? allShots(pet.dogId!) : [];
+  const seen = new Set(pet.seen ?? []);
   const figures: [string, number][] = [
     ["おさんぽ", c.walk],
     ["ごはん", c.feed],
@@ -35,18 +39,40 @@ export default function Album() {
         </Pressable>
         <Text style={s.h1}>{pet.name}のアルバム</Text>
 
-        <View style={s.compare}>
-          {pet.photo ? (
-            <View style={s.side}>
-              <Image source={{ uri: pet.photo }} style={s.photo} />
-              <Text style={s.caption}>思い出の写真</Text>
+        {photo ? (
+          <View style={{ gap: 8 }}>
+            <Text style={s.h2}>
+              写真 {shots.filter((x) => seen.has(x.key)).length} / {shots.length}
+            </Text>
+            <View style={s.grid}>
+              {shots.map((x) => {
+                const [g, sc] = x.key.split("/");
+                const open = seen.has(x.key);
+                return (
+                  <View key={x.key} style={s.cell}>
+                    {open ? <Image source={x.source} style={s.cellImg} /> : <View style={[s.cellImg, s.locked]}><Text style={s.lockedText}>？</Text></View>}
+                    <Text style={s.cellText} numberOfLines={1}>
+                      {open ? `${GROUP_LABEL[g as Group]}・${SHOT_LABEL[sc] ?? sc}` : "まだ見ていない"}
+                    </Text>
+                  </View>
+                );
+              })}
             </View>
-          ) : null}
-          <View style={[s.side, s.stage]}>
-            <Puppy traits={pet.traits} stage={pet.stage} mood={moodOf(pet)} size={pet.photo ? 150 : 200} uid="album" />
-            <Text style={s.caption}>いまの{pet.name}（{STAGES[pet.stage].label}）</Text>
           </View>
-        </View>
+        ) : (
+          <View style={s.compare}>
+            {pet.photo ? (
+              <View style={s.side}>
+                <Image source={{ uri: pet.photo }} style={s.photo} />
+                <Text style={s.caption}>思い出の写真</Text>
+              </View>
+            ) : null}
+            <View style={[s.side, s.stage]}>
+              <Puppy traits={pet.traits} stage={pet.stage} mood={moodOf(pet)} size={pet.photo ? 150 : 200} uid="album" />
+              <Text style={s.caption}>いまの{pet.name}（{STAGES[pet.stage].label}）</Text>
+            </View>
+          </View>
+        )}
 
         <View style={s.figures}>
           {figures.map(([l, n]) => (
@@ -121,6 +147,12 @@ const s = StyleSheet.create({
   stage: { backgroundColor: C.wall, borderRadius: 20, paddingVertical: 8, justifyContent: "flex-end" },
   photo: { width: "100%", aspectRatio: 1, borderRadius: 20 },
   caption: { fontSize: 13, fontWeight: "700", color: C.sub, textAlign: "center" },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  cell: { width: "31.5%", gap: 4 },
+  cellImg: { width: "100%", aspectRatio: 3 / 4, borderRadius: 14 },
+  locked: { backgroundColor: "#EFE2D2", alignItems: "center", justifyContent: "center" },
+  lockedText: { fontSize: 24, fontWeight: "900", color: "#CDB8A4" },
+  cellText: { fontSize: 13, color: C.sub, fontWeight: "700" },
   figures: { flexDirection: "row", gap: 8 },
   fig: { flex: 1, backgroundColor: "#fff", borderRadius: 16, paddingVertical: 12, alignItems: "center" },
   figN: { fontSize: 28, fontWeight: "900", color: C.accent },

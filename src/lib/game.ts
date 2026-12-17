@@ -32,11 +32,13 @@ const isNight = (t: number) => {
   return h >= 22 || h < 7;
 };
 
-export function createPet(name: string, traits: DogTraits, photo: string | null): Pet {
+export function createPet(name: string, traits: DogTraits, photo: string | null, dogId: string | null = null): Pet {
   const now = Date.now();
   return {
     version: 1,
     name,
+    dogId,
+    seen: [],
     traits,
     photo,
     bornAt: now,
@@ -177,6 +179,12 @@ export function idleLine(pet: Pet, mood: Mood) {
   if (mood === "sad") return pick(["さみしかったよ", "あそんでほしいな…"]);
   if (mood === "happy") return pick(["だいすき！", "きょうもいい日！", `${n}だよ！`, "わんっ！"]);
   return pick(["わん", "なにしてあそぶ？", "くんくん"]);
+}
+
+/** 写真をアルバムに入れる */
+export function markSeen(pet: Pet, key: string): Pet {
+  const seen = pet.seen ?? [];
+  return seen.includes(key) ? pet : { ...pet, seen: [...seen, key] };
 }
 
 /** 開発用：時間を進める */

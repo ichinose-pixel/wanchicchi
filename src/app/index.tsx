@@ -1,11 +1,12 @@
 import { Redirect, router } from "expo-router";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Puppy } from "../components/Puppy";
 import { Button } from "../components/ui";
 import { PRESETS } from "../lib/defaults";
 import { usePet } from "../lib/store";
 import { C } from "../lib/theme";
+import { DEMO_DOGS, hasPhotos, pickShot } from "../media/catalog";
 
 export default function Welcome() {
   const { ready, pet } = usePet();
@@ -17,11 +18,19 @@ export default function Welcome() {
     );
   }
   if (pet) return <Redirect href="/home" />;
+  const photos = DEMO_DOGS.map((d) => (hasPhotos(d.id) ? pickShot(d.id, 0, "base") : null));
 
   return (
     <SafeAreaView style={s.root}>
       <ScrollView contentContainerStyle={s.scroll}>
         <Text style={s.logo}>わんちっち</Text>
+        {photos.every(Boolean) ? (
+          <View style={s.photoHero}>
+            {photos.map((p, i) => (
+              <Image key={p!.key + i} source={p!.source} style={[s.heroImg, i === 1 && s.heroMid]} resizeMode="cover" />
+            ))}
+          </View>
+        ) : (
         <View style={s.hero}>
           <View style={s.sun} />
           <View style={s.pups}>
@@ -35,15 +44,16 @@ export default function Welcome() {
           </View>
           <View style={s.floor} />
         </View>
+        )}
         <Text style={s.title}>あの子に、{"\n"}もう一度会える。</Text>
         <Text style={s.body}>
-          写真を1枚えらぶだけ。毛色も、耳のかたちも、チャームポイントも。あなたの犬の子犬時代を再現して、いっしょに暮らしはじめます。
+          撮影もアップロードもいりません。子犬たちの中から気になる子をむかえて、ごはん、おさんぽ、おふろ。本当に飼っているような毎日がはじまります。
         </Text>
         <View style={s.points}>
           {[
-            ["思い出の写真から", "古いプリント写真をスマホで撮ってもOK"],
-            ["毎日のおせわ", "ごはん・おさんぽ・おふろ。時間とともに成長します"],
-            ["ずっと子犬のままでも", "成長を止めて、子犬の時間を楽しめます"],
+            ["本物みたいな子犬", "お世話をすると、その場面の写真で応えてくれます"],
+            ["いっしょに大きくなる", "子犬からおとなまで、時間とともに成長します。成長を止めることも"],
+            ["思い出の子にも会える（準備中）", "昔飼っていた子の写真から、子犬時代を再現します"],
           ].map(([h, b]) => (
             <View key={h} style={s.point}>
               <Text style={s.pointH}>{h}</Text>
@@ -62,6 +72,9 @@ const s = StyleSheet.create({
   scroll: { padding: 20, paddingBottom: 40, gap: 18, maxWidth: 560, width: "100%", alignSelf: "center" },
   logo: { fontSize: 22, fontWeight: "900", color: C.accent, letterSpacing: 1 },
   hero: { height: 270, borderRadius: 28, backgroundColor: C.sky, overflow: "hidden", justifyContent: "flex-end" },
+  photoHero: { flexDirection: "row", gap: 8, alignItems: "center", height: 280 },
+  heroImg: { flex: 1, height: 220, borderRadius: 20, backgroundColor: C.wall },
+  heroMid: { height: 280, flex: 1.25 },
   sun: { position: "absolute", width: 90, height: 90, borderRadius: 45, backgroundColor: "#FFE38A", top: 22, right: 28 },
   pups: { flexDirection: "row", justifyContent: "center", alignItems: "flex-end", zIndex: 1, marginBottom: 14 },
   floor: { position: "absolute", left: 0, right: 0, bottom: 0, height: 70, backgroundColor: "#9ED68A" },

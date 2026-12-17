@@ -4,11 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ActionIcon } from "../components/Icons";
+import { PhotoStage } from "../components/PhotoStage";
 import { Puppy } from "../components/Puppy";
 import { StatBar } from "../components/ui";
-import { act, ageDays, idleLine, moodOf, STAGES, type ActionId } from "../lib/game";
+import { act, ageDays, idleLine, markSeen, moodOf, STAGES, type ActionId } from "../lib/game";
 import { usePet } from "../lib/store";
 import { C } from "../lib/theme";
+import { hasPhotos, pickShot, sceneForMood, type Scene } from "../media/catalog";
+
+/** お世話のあと数秒だけ見せる場面 */
+const ACTION_SCENE: Record<ActionId, Scene> = { feed: "eat", play: "play", walk: "walk", bath: "bath", sleep: "sleep", pet: "pet" };
 
 const ACTIONS: { id: ActionId; label: string }[] = [
   { id: "feed", label: "ごはん" },
@@ -27,10 +32,21 @@ export default function Home() {
   const jump = useRef(new Animated.Value(0)).current;
   const breathe = useRef(new Animated.Value(0)).current;
   const sayTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [actionScene, setActionScene] = useState<Scene | null>(null);
+  const sceneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const mood = pet ? moodOf(pet) : "normal";
   const petRef = useRef(pet);
   petRef.current = pet;
+
+  const photo = !!pet && hasPhotos(pet.dogId);
+  const shot = pet && photo ? pickShot(pet.dogId!, pet.stage, actionScene ?? sceneForMood(mood)) : null;
+
+  // 見た写真をアルバムに入れる
+  useEffect(() => {
+    if (shot && pet && !(pet.seen ?? []).includes(shot.key)) setPet((p) => markSeen(p, shot.key));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shot?.key]);
 
   // 呼吸のようなゆらぎ
   useEffect(() => {
@@ -79,6 +95,11 @@ export default function Home() {
     speak(r.say);
     if (r.ok) {
       hop(id === "play" || id === "walk");
+      if (id !== "sleep") {
+        setActionScene(ACTION_SCENE[id]);
+        clearTimeout(sceneTimer.current);
+        sceneTimer.current = setTimeout(() => setActionScene(null), id === "pet" ? 3000 : 5000);
+      }
       if (id === "pet" || id === "play" || id === "walk") setHearts((h) => [...h, Date.now()]);
       if (native) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     } else if (native) {
@@ -105,29 +126,50 @@ export default function Home() {
           </Pressable>
         </View>
 
-        <View style={[s.room, mood === "sleeping" || mood === "sleepy" ? s.night : null]}>
-          <View style={[s.window, mood === "sleeping" || mood === "sleepy" ? { backgroundColor: "#4A5A92" } : null]}>
-            <View style={s.windowBar} />
-            <View style={[s.windowBar, { transform: [{ rotate: "90deg" }] }]} />
-          </View>
-          <View style={s.floor} />
-          <View style={s.rug} />
-          {say ? (
-            <View style={s.bubble}>
-              <Text style={s.bubbleText}>{say}</Text>
-              <View style={s.bubbleTail} />
-            </View>
-          ) : null}
-          <Pressable onPress={() => run("pet")} accessibilityRole="button" accessibilityLabel={`${pet.name}をなでる`} style={s.pupWrap}>
-            <Animated.View style={{ transform: [{ translateY: jump }, { scaleY }] }}>
-              <Puppy traits={pet.traits} stage={pet.stage} mood={mood} size={230} uid="home" />
+        {shot ? (
+          <Pressable onPress={() => run("pet")} accessibilityRole="button" accessibilityLabel={`${pet.name}をなでる`}>
+            <Animated.View style={{ transform: [{ translateY: Animated.multiply(jump, 0.25) }] }}>
+              <PhotoStage shot={shot}>
+                {say ? (
+                  <View style={s.bubble}>
+                    <Text style={s.bubbleText}>{say}</Text>
+                    <View style={s.bubbleTail} />
+                  </View>
+                ) : null}
+                <View style={s.photoHearts} pointerEvents="none">
+                  {hearts.map((h) => (
+                    <Heart key={h} onDone={() => setHearts((list) => list.filter((x) => x !== h))} />
+                  ))}
+                </View>
+                <Text style={[s.hint, s.photoHint]}>タップでなでる</Text>
+              </PhotoStage>
             </Animated.View>
-            {hearts.map((h) => (
-              <Heart key={h} onDone={() => setHearts((list) => list.filter((x) => x !== h))} />
-            ))}
           </Pressable>
-          <Text style={s.hint}>タップでなでる</Text>
-        </View>
+        ) : (
+          <View style={[s.room, mood === "sleeping" || mood === "sleepy" ? s.night : null]}>
+            <View style={[s.window, mood === "sleeping" || mood === "sleepy" ? { backgroundColor: "#4A5A92" } : null]}>
+              <View style={s.windowBar} />
+              <View style={[s.windowBar, { transform: [{ rotate: "90deg" }] }]} />
+            </View>
+            <View style={s.floor} />
+            <View style={s.rug} />
+            {say ? (
+              <View style={s.bubble}>
+                <Text style={s.bubbleText}>{say}</Text>
+                <View style={s.bubbleTail} />
+              </View>
+            ) : null}
+            <Pressable onPress={() => run("pet")} accessibilityRole="button" accessibilityLabel={`${pet.name}をなでる`} style={s.pupWrap}>
+              <Animated.View style={{ transform: [{ translateY: jump }, { scaleY }] }}>
+                <Puppy traits={pet.traits} stage={pet.stage} mood={mood} size={230} uid="home" />
+              </Animated.View>
+              {hearts.map((h) => (
+                <Heart key={h} onDone={() => setHearts((list) => list.filter((x) => x !== h))} />
+              ))}
+            </Pressable>
+            <Text style={s.hint}>タップでなでる</Text>
+          </View>
+        )}
 
         <View style={s.stats}>
           <StatBar label="おなか" value={pet.stats.hunger} color={C.hunger} />
@@ -190,6 +232,8 @@ const s = StyleSheet.create({
   floor: { position: "absolute", left: 0, right: 0, bottom: 0, height: 96, backgroundColor: C.floor },
   rug: { position: "absolute", bottom: 26, width: 250, height: 46, borderRadius: 125, backgroundColor: "#FFB59E" },
   pupWrap: { alignItems: "center", marginBottom: 18 },
+  photoHearts: { position: "absolute", left: 0, right: 0, top: "45%", alignItems: "center" },
+  photoHint: { color: "#fff", textShadowColor: "rgba(0,0,0,0.45)", textShadowRadius: 4 },
   hint: { position: "absolute", bottom: 8, right: 14, fontSize: 13, color: "#8A5A3A", fontWeight: "700" },
   bubble: { position: "absolute", top: 30, right: 22, maxWidth: "52%", backgroundColor: "#fff", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10, zIndex: 2 },
   bubbleText: { fontSize: 16, fontWeight: "800", color: C.ink },
