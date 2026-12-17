@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Puppy } from "../components/Puppy";
-import { Button } from "../components/ui";
+import { BackButton, Button } from "../components/ui";
 import { createPet } from "../lib/game";
 import { usePet } from "../lib/store";
 import { C } from "../lib/theme";
@@ -29,9 +29,7 @@ export default function Create() {
     return (
       <SafeAreaView style={s.root}>
         <ScrollView contentContainerStyle={s.scroll}>
-          <Pressable onPress={() => router.back()} accessibilityRole="button" style={s.back}>
-            <Text style={s.backText}>‹ もどる</Text>
-          </Pressable>
+          <BackButton onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
           <Text style={s.h1}>子犬たちに会いに行こう</Text>
           <Text style={s.body}>生後2か月の子たちが、新しい家族を待っています。気になる子をタップしてください。</Text>
           {DEMO_DOGS.map((d) => (
@@ -53,9 +51,7 @@ export default function Create() {
     <SafeAreaView style={s.root}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
-          <Pressable onPress={() => setDog(null)} accessibilityRole="button" style={s.back}>
-            <Text style={s.backText}>‹ ほかの子も見る</Text>
-          </Pressable>
+          <BackButton label="ほかの子も見る" onPress={() => setDog(null)} />
           <DogPhoto dog={dog} size="full" />
           <Text style={s.h1}>
             {dog.breed}の{dog.sex}

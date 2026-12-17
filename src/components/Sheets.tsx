@@ -5,7 +5,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { OUTFITS, type OutfitKind } from "../lib/outfits";
 import { mastered, successRate, TRICKS, type TrickId } from "../lib/tricks";
 import type { Pet } from "../lib/types";
-import { C } from "../lib/theme";
+import { C, SHADOW, SHADOW_S } from "../lib/theme";
 
 function Sheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
   return (
@@ -105,13 +105,13 @@ export function OutfitSheet({ pet, visible, onClose, onPick }: { pet: Pet; visib
 
 const s = StyleSheet.create({
   back: { flex: 1, backgroundColor: "rgba(59,42,32,0.35)" },
-  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "72%", backgroundColor: C.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 18, paddingTop: 8 },
+  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "72%", backgroundColor: C.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 18, paddingTop: 8, ...SHADOW },
   grab: { alignSelf: "center", width: 44, height: 5, borderRadius: 3, backgroundColor: "#D9C7B4", marginBottom: 8 },
   head: { flexDirection: "row", alignItems: "center", marginBottom: 6 },
   title: { flex: 1, fontSize: 20, fontWeight: "900", color: C.ink },
   close: { fontSize: 15, fontWeight: "800", color: C.sub },
   note: { fontSize: 13, color: C.sub },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#fff", borderRadius: 18, padding: 14, minHeight: 64 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#fff", borderRadius: 18, padding: 14, minHeight: 64, ...SHADOW_S },
   rowH: { fontSize: 17, fontWeight: "900", color: C.ink },
   rowB: { fontSize: 13, color: C.sub, marginTop: 4 },
   badge: { fontSize: 12, color: C.accent, fontWeight: "900" },
@@ -120,7 +120,7 @@ const s = StyleSheet.create({
   pct: { fontSize: 16, fontWeight: "900", color: C.ink, minWidth: 46, textAlign: "right" },
   kind: { fontSize: 15, fontWeight: "900", color: C.ink, marginTop: 6 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  item: { width: "31%", backgroundColor: "#fff", borderRadius: 16, padding: 10, alignItems: "center", gap: 6, borderWidth: 2, borderColor: "transparent" },
+  item: { width: "31%", backgroundColor: "#fff", borderRadius: 16, padding: 10, alignItems: "center", gap: 6, borderWidth: 2, borderColor: "transparent", ...SHADOW_S },
   on: { borderColor: C.accent },
   swatch: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   dot: { width: 10, height: 10, borderRadius: 5 },

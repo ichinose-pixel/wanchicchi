@@ -9,7 +9,7 @@ const native = Platform.OS !== "web";
  * - 場面が変わるとクロスフェード
  * - ゆっくりしたズーム（ケン・バーンズ）と、呼吸のような微かな伸縮
  */
-export function PhotoStage({ shot, children }: { shot: Shot; children?: React.ReactNode }) {
+export function PhotoStage({ shot, children, fill = false }: { shot: Shot; children?: React.ReactNode; fill?: boolean }) {
   const [layers, setLayers] = useState<{ cur: Shot; prev: Shot | null; fade: Animated.Value }>(() => ({
     cur: shot,
     prev: null,
@@ -68,7 +68,7 @@ export function PhotoStage({ shot, children }: { shot: Shot; children?: React.Re
   );
 
   return (
-    <View style={s.frame}>
+    <View style={fill ? s.fill : s.frame}>
       {layers.prev && img(layers.prev.source, `p-${layers.prev.key}`)}
       {img(layers.cur.source, `c-${layers.cur.key}`, layers.fade)}
       {children}
@@ -78,5 +78,6 @@ export function PhotoStage({ shot, children }: { shot: Shot; children?: React.Re
 
 const s = StyleSheet.create({
   frame: { width: "100%", aspectRatio: 3 / 4, borderRadius: 28, overflow: "hidden", backgroundColor: "#E9D8C4" },
+  fill: { flex: 1, overflow: "hidden", backgroundColor: "#E9D8C4" },
   img: { width: "100%", height: "100%" },
 });

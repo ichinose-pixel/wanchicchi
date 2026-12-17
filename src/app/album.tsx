@@ -1,13 +1,14 @@
-import { Redirect, router } from "expo-router";
+import { Redirect } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Puppy } from "../components/Puppy";
+import { TabBar } from "../components/Hud";
 import { moodOf, STAGES } from "../lib/game";
 import type { Stage } from "../lib/types";
 import { MILESTONES } from "../lib/milestones";
 import { usePet } from "../lib/store";
-import { C } from "../lib/theme";
+import { C, SHADOW_S } from "../lib/theme";
 import { deletePhoto, loadPhotos, type Photo } from "../lib/photos";
 import { SOUVENIRS } from "../lib/souvenirs";
 import { allShots, GROUP_LABEL, hasPhotos, SHOT_LABEL, type Group } from "../media/catalog";
@@ -52,30 +53,38 @@ export default function Album() {
   ];
 
   return (
-    <SafeAreaView style={s.root}>
+    <SafeAreaView style={s.root} edges={["top", "left", "right"]}>
       <ScrollView contentContainerStyle={s.scroll}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" style={s.back}>
-          <Text style={s.backText}>‹ {pet.name}のところへ</Text>
-        </Pressable>
         <Text style={s.h1}>{pet.name}のアルバム</Text>
 
         <Text style={s.h2}>成長の記録</Text>
         {grow.length ? (
           <View style={{ gap: 10 }}>
             {grow.map((g) => (
-              <View key={g.st} style={s.growRow}>
-                {[g.before, g.after].map((p, i) =>
-                  p ? (
-                    <Pressable key={p.id} style={{ flex: 1, gap: 4 }} onPress={() => setBig(p)} accessibilityRole="button">
-                      <View style={[s.cellImg, { aspectRatio: 1 }]}>
-                        <Image source={{ uri: p.uri }} style={s.cellPhoto} resizeMode="cover" />
-                      </View>
-                      <Text style={s.cellText}>{i === 0 ? STAGES[(g.st - 1) as Stage].label : `${STAGES[g.st].label}（${fmt(p.at)}）`}</Text>
-                    </Pressable>
-                  ) : (
-                    <View key={i} style={{ flex: 1 }} />
-                  ),
-                )}
+              <View key={g.st} style={s.growCard}>
+                <View style={s.growHead}>
+                  <Text style={s.growTitle}>「{STAGES[g.st].label}」になった日</Text>
+                  {g.after ?? g.before ? <Text style={s.growDate}>{fmt((g.after ?? g.before)!.at)}</Text> : null}
+                </View>
+                <View style={s.growRow}>
+                  {[g.before, g.after].map((p, i) => (
+                    <View key={i} style={{ flex: 1, gap: 4 }}>
+                      {p ? (
+                        <Pressable onPress={() => setBig(p)} accessibilityRole="button" accessibilityLabel={`${i === 0 ? "前" : "後"}の写真`}>
+                          <View style={[s.cellImg, { aspectRatio: 1 }]}>
+                            <Image source={{ uri: p.uri }} style={s.cellPhoto} resizeMode="cover" />
+                          </View>
+                        </Pressable>
+                      ) : (
+                        <View style={[s.cellImg, s.locked, { aspectRatio: 1 }]} />
+                      )}
+                      <Text style={[s.cellText, { textAlign: "center" }]}>{i === 0 ? STAGES[(g.st - 1) as Stage].label : STAGES[g.st].label}</Text>
+                    </View>
+                  ))}
+                  <View style={s.growArrow} pointerEvents="none">
+                    <Text style={s.growArrowText}>→</Text>
+                  </View>
+                </View>
               </View>
             ))}
           </View>
@@ -99,7 +108,7 @@ export default function Album() {
             ))}
           </View>
         ) : (
-          <Text style={s.rowB}>3Dの画面の左下のボタンで、{pet.name}の写真が撮れます。</Text>
+          <Text style={s.rowB}>おうちの画面の右にある「カメラ」で、{pet.name}の写真が撮れます。</Text>
         )}
 
         {photo ? (
@@ -202,6 +211,7 @@ export default function Album() {
           })}
         </View>
       </ScrollView>
+      <TabBar current="album" />
       {big ? (
         <Pressable style={s.viewer} onPress={() => setBig(null)} accessibilityRole="button" accessibilityLabel="とじる">
           <Image source={{ uri: big.uri }} style={s.viewerImg} resizeMode="contain" />
@@ -245,7 +255,13 @@ function Pillar({ marks }: { marks: { at: number; day: number; cm: number }[] })
 }
 
 const s = StyleSheet.create({
-  growRow: { flexDirection: "row", gap: 10 },
+  growCard: { backgroundColor: "#fff", borderRadius: 20, padding: 12, gap: 10, ...SHADOW_S },
+  growHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
+  growTitle: { fontSize: 15, fontWeight: "900", color: C.ink },
+  growDate: { fontSize: 12, fontWeight: "700", color: C.sub },
+  growRow: { flexDirection: "row", gap: 24 },
+  growArrow: { position: "absolute", left: "50%", top: "38%", marginLeft: -16, width: 32, height: 32, borderRadius: 16, backgroundColor: C.accent, alignItems: "center", justifyContent: "center" },
+  growArrowText: { color: "#fff", fontSize: 18, fontWeight: "900", marginTop: -2 },
   pillarWrap: { flexDirection: "row", gap: 14, alignItems: "flex-end" },
   pillar: { width: 150, backgroundColor: "#D9B48A", borderRadius: 8, borderWidth: 2, borderColor: "#B88A5C" },
   tick: { position: "absolute", left: 0, flexDirection: "row", alignItems: "center" },
@@ -257,7 +273,7 @@ const s = StyleSheet.create({
   scroll: { padding: 20, paddingBottom: 48, gap: 14, maxWidth: 560, width: "100%", alignSelf: "center" },
   back: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
   backText: { fontSize: 16, color: C.sub, fontWeight: "700" },
-  h1: { fontSize: 30, fontWeight: "900", color: C.ink },
+  h1: { fontSize: 28, fontWeight: "900", color: C.ink, marginTop: 4 },
   h2: { fontSize: 18, fontWeight: "900", color: C.ink, marginTop: 8 },
   compare: { flexDirection: "row", gap: 12 },
   side: { flex: 1, alignItems: "center", gap: 6 },
@@ -272,10 +288,10 @@ const s = StyleSheet.create({
   lockedText: { fontSize: 24, fontWeight: "900", color: "#CDB8A4" },
   cellText: { fontSize: 13, color: C.sub, fontWeight: "700" },
   figures: { flexDirection: "row", gap: 6 },
-  fig: { flex: 1, backgroundColor: "#fff", borderRadius: 16, paddingVertical: 12, alignItems: "center" },
+  fig: { flex: 1, backgroundColor: "#fff", borderRadius: 16, paddingVertical: 12, alignItems: "center", ...SHADOW_S },
   figN: { fontSize: 24, fontWeight: "900", color: C.accent },
   figL: { fontSize: 12, fontWeight: "700", color: C.sub },
-  card: { backgroundColor: "#fff", borderRadius: 20, padding: 16 },
+  card: { backgroundColor: "#fff", borderRadius: 20, padding: 16, ...SHADOW_S },
   entry: { paddingVertical: 10, gap: 2 },
   entryLine: { borderTopWidth: 1, borderTopColor: C.line },
   entryAt: { fontSize: 13, color: C.sub, fontWeight: "700" },
@@ -286,7 +302,7 @@ const s = StyleSheet.create({
   medalText: { fontSize: 18, fontWeight: "900", color: "#CDB8A4" },
   rowH: { fontSize: 16, fontWeight: "800", color: C.ink },
   rowB: { fontSize: 14, color: C.sub, marginTop: 2 },
-  souv: { width: "31.5%", minHeight: 96, backgroundColor: "#fff", borderRadius: 14, padding: 10, gap: 4 },
+  souv: { width: "31.5%", minHeight: 96, backgroundColor: "#fff", borderRadius: 14, padding: 10, gap: 4, ...SHADOW_S },
   souvH: { fontSize: 14, fontWeight: "900", color: C.ink },
   souvB: { fontSize: 11, color: C.sub, lineHeight: 15 },
   viewer: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(20,14,10,0.92)", justifyContent: "center", padding: 12 },

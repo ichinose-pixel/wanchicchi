@@ -2,16 +2,15 @@ import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { C } from "../lib/theme";
+import { C, SHADOW_S } from "../lib/theme";
+import { BackButton } from "./ui";
 
 /** もどるボタンと見出しのある、縦に流れる画面 */
 export function Screen({ title, back = "もどる", children }: { title: string; back?: string; children: ReactNode }) {
   return (
     <SafeAreaView style={s.root}>
       <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
-        <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} accessibilityRole="button" style={s.back}>
-          <Text style={s.backText}>‹ {back}</Text>
-        </Pressable>
+        <BackButton label={back} onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
         <Text style={s.h1} accessibilityRole="header">
           {title}
         </Text>
@@ -70,11 +69,13 @@ export function Row({
 export const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   scroll: { padding: 20, paddingBottom: 48, gap: 12, maxWidth: 560, width: "100%", alignSelf: "center" },
-  back: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
-  backText: { fontSize: 16, color: C.sub, fontWeight: "700" },
-  h1: { fontSize: 30, lineHeight: 36, fontWeight: "900", color: C.ink },
+  back: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start" },
+  backDot: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", ...SHADOW_S },
+  backArrow: { fontSize: 26, lineHeight: 28, color: C.ink, fontWeight: "700", marginTop: -3, marginLeft: -2 },
+  backText: { fontSize: 15, color: C.sub, fontWeight: "800" },
+  h1: { fontSize: 28, lineHeight: 34, fontWeight: "900", color: C.ink },
   h2: { fontSize: 18, fontWeight: "900", color: C.ink, marginTop: 10 },
-  card: { backgroundColor: "#fff", borderRadius: 20, paddingHorizontal: 16, paddingVertical: 4 },
+  card: { backgroundColor: "#fff", borderRadius: 20, paddingHorizontal: 16, paddingVertical: 4, ...SHADOW_S },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 10 },
   rowLine: { borderTopWidth: 1, borderTopColor: C.line },
   rowH: { fontSize: 16, fontWeight: "800", color: C.ink },
