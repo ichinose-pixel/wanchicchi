@@ -5,31 +5,61 @@ import { Platform } from "react-native";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-/** GLB を読み込む（アプリ内のアセットを端末に用意してから読む） */
-export function useGltf(model: number, onError?: (e: unknown) => void) {
-  const [gltf, setGltf] = useState<GLTF | null>(null);
-  useEffect(() => {
-    let alive = true;
-    (async () => {
+/**
+ * 読み込み元（端末上の URI、または組み直した GLB）の置き場。
+ * 形そのもの（GLTF）は使う側が毛を足したりして書き換えるので、毎回作り直す。
+ */
+const sources = new Map<number, Promise<string | ArrayBuffer>>();
+
+function source(model: number): Promise<string | ArrayBuffer> {
+  let p = sources.get(model);
+  if (!p) {
+    p = (async () => {
       const asset = Asset.fromModule(model);
       await asset.downloadAsync();
       const uri = asset.localUri ?? asset.uri;
-      const g = await loadGltf(uri);
-      if (alive) setGltf(g);
+      if (!/\.json(\?|#|$)/.test(uri)) return uri;
+      const res = await fetch(uri);
+      if (!res.ok) throw new Error(`model ${res.status}`);
+      return jsonToGlb(await res.json());
+    })();
+    p.catch(() => sources.delete(model));
+    sources.set(model, p);
+  }
+  return p;
+}
+
+/** 先に読んでおく（成長の瞬間の前に、次の段階のモデルを用意する） */
+export function preloadModel(model: number) {
+  source(model).catch(() => {});
+}
+
+/**
+ * GLB を読み込む。モデルを替えたときは、新しいモデルが読み終わるまで前のモデルを返す
+ * （犬が消えないように）。返す key は、いま返しているモデルの元。
+ */
+export function useGltf<K extends { src: number }>(spec: K, onError?: (e: unknown) => void) {
+  const [state, setState] = useState<{ gltf: GLTF; spec: K } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const src = await source(spec.src);
+      const g = await parse(src);
+      if (alive) setState({ gltf: g, spec });
     })().catch((e) => alive && onError?.(e));
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model]);
-  return gltf;
+  }, [spec.src]);
+  return state;
 }
 
 /**
  * GLB はそのまま読む。glTF の JSON（バッファを base64 で埋め込んだもの）は、
  * data: URI を通信で読めない環境（ブラウザ版の置き場所など）があるので、手元で GLB に組み直してから読む。
  */
-async function loadGltf(uri: string): Promise<GLTF> {
+function parse(src: string | ArrayBuffer): Promise<GLTF> {
   const loader = new GLTFLoader();
   if (Platform.OS === "web") {
     // テクスチャは <img> で読む（blob: への通信を禁じている環境でも読めるように）
@@ -38,10 +68,7 @@ async function loadGltf(uri: string): Promise<GLTF> {
       return { name: "wanchicchi_img_textures" };
     });
   }
-  if (!/\.json(\?|#|$)/.test(uri)) return loader.loadAsync(uri);
-  const res = await fetch(uri);
-  if (!res.ok) throw new Error(`model ${res.status}`);
-  return loader.parseAsync(jsonToGlb(await res.json()), "");
+  return typeof src === "string" ? loader.loadAsync(src) : loader.parseAsync(src, "");
 }
 
 function jsonToGlb(json: { buffers: { uri?: string; byteLength: number }[] }): ArrayBuffer {

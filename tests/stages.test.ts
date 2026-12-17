@@ -100,7 +100,9 @@ describe("段階ごとのモデル", () => {
 });
 
 describe("段階ごとのふるまい", () => {
-  const run = (b: BrainState, secs: number, rand = Math.random) => {
+  // 結果が毎回同じになるように、決まった並びの乱数を使う
+  const seeded = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
+  const run = (b: BrainState, secs: number, rand = seeded(7)) => {
     const clips = new Map<string, number>();
     const events: string[] = [];
     for (let t = 0; t < secs; t += 0.1) {

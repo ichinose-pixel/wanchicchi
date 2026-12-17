@@ -13,8 +13,8 @@ export type { DogModel, ModelKey, ModelSet } from "./modelPick";
 const MODELS: Record<string, ModelSet> = {
   shiba: {
     baby: { src: require("../../assets/models/shiba.glb"), length: 0.42, adult: 0 },
-    // おとなのモデルができたら足す（骨は scripts/dog3d/shiba_adult.json で付ける）:
-    // adult: { src: require("../../assets/models/shiba_adult.glb"), length: 0.7, adult: 1 },
+    // おとな（Higgsfield で作ったモデルに scripts/dog3d/shiba_adult.json で骨を付けたもの）
+    adult: { src: require("../../assets/models/shiba_adult.glb"), length: 0.7, adult: 1 },
   },
 };
 

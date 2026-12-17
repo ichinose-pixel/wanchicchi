@@ -22,6 +22,7 @@ import { hasPhotos, pickShot, sceneForMood, type Scene } from "../media/catalog"
 import type { Command } from "../three/brain";
 import { DogWorld, type WorldCommand } from "../three/DogWorld";
 import { modelFor } from "../three/models";
+import { preloadModel } from "../three/load";
 import { Safe3D } from "../three/Safe3D";
 import type { Capture } from "../three/DogWorld";
 import { OutfitSheet, TrickSheet } from "../components/Sheets";
@@ -48,7 +49,12 @@ export default function Home() {
   // 3D の犬が出てきたか（成長の瞬間は、犬が見えてから始める）
   const [worldReady, setWorldReady] = useState(false);
   useEffect(() => {
-    if (!focused) setWorldReady(false);
+    if (focused) return;
+    setWorldReady(false);
+    // 成長の瞬間の途中でほかの画面へ行ったら、戻ってきたときにやり直す
+    growRun.current += 1;
+    growTimers.current.forEach(clearTimeout);
+    setGrowing(null);
   }, [focused]);
   const { settings, update } = useSettings();
   const [say, setSay] = useState<string>("");
@@ -71,6 +77,7 @@ export default function Home() {
   const [growing, setGrowing] = useState<{ phase: "sleep" | "wake"; from: Stage; to: Stage; before: string | null } | null>(null);
   const [growShow, setGrowShow] = useState<GrowthShow | null>(null);
   const growTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const growRun = useRef(0);
 
   const mood = pet ? moodOf(pet) : "normal";
   const petRef = useRef(pet);
@@ -100,33 +107,40 @@ export default function Home() {
     setGrowing({ phase: "sleep", from, to, before: null });
     send({ type: "sleep", now: true });
     speak("すやすや…（なんだか様子が…？）", 3400);
-    const T = growTimers.current;
-    T.push(
-      setTimeout(async () => {
-        const before = (await capture.current?.()) ?? null;
-        setGrowing((g) => (g ? { ...g, before } : g));
-      }, 1800),
-    );
-    T.push(
-      setTimeout(() => {
-        setGrowing((g) => (g ? { ...g, phase: "wake" } : g));
-        send({ type: "stretch" });
-        speak("ふわぁ…のびーっ！", 3000);
-        if (native && settings.haptics) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      }, 3600),
-    );
-    T.push(
-      setTimeout(async () => {
-        const after = (await capture.current?.()) ?? null;
-        setGrowing((g) => {
-          if (g) setGrowShow({ from: g.from, to: g.to, before: g.before, after, ...cm });
-          return g;
-        });
-      }, 7200),
-    );
+    // 次の段階のモデルを、眠っている間に読んでおく
+    const next = modelFor(pet.dogId, to);
+    if (next) preloadModel(next.src);
+    // 時間とコマ数の両方を待つ（遅い端末でも、眠った姿・起きた姿が画面に届いてから撮る）
+    const run = growRun.current + 1;
+    growRun.current = run;
+    const alive = () => growRun.current === run;
+    const wait = (ms: number) => new Promise<void>((done) => growTimers.current.push(setTimeout(done, ms)));
+    (async () => {
+      await wait(1800);
+      const before = alive() ? ((await capture.current?.(20)) ?? null) : null;
+      if (!alive()) return;
+      setGrowing((g) => (g ? { ...g, before } : g));
+      setGrowing((g) => (g ? { ...g, phase: "wake" } : g));
+      send({ type: "stretch" });
+      speak("ふわぁ…のびーっ！", 3000);
+      if (native && settings.haptics) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      await wait(3600);
+      const after = alive() ? ((await capture.current?.(40)) ?? null) : null;
+      if (!alive()) return;
+      setGrowing((g) => {
+        if (g) setGrowShow({ from: g.from, to: g.to, before: g.before, after, ...cm });
+        return g;
+      });
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingGrow, focused, worldReady, pet?.celebrate.length, show3d, !!growShow]);
-  useEffect(() => () => growTimers.current.forEach(clearTimeout), []);
+  useEffect(
+    () => () => {
+      growRun.current += 1;
+      growTimers.current.forEach(clearTimeout);
+    },
+    [],
+  );
 
   const finishGrow = async () => {
     const g = growShow;

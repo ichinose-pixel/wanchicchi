@@ -77,6 +77,18 @@ for mat in mesh.data.materials:
                 for link in node.inputs["Base Color"].links:
                     if link.from_node.type == "TEX_IMAGE":
                         base_imgs.add(link.from_node.image.name)
+# 発光（emissive）の模様が入っていると白っぽく浮いて見えるので外す
+for mat in mesh.data.materials:
+    if mat and mat.use_nodes:
+        for node in mat.node_tree.nodes:
+            if node.type == "BSDF_PRINCIPLED":
+                for link in list(node.inputs["Emission Color"].links):
+                    mat.node_tree.links.remove(link)
+                node.inputs["Emission Color"].default_value = (0, 0, 0, 1)
+                node.inputs["Emission Strength"].default_value = 0.0
+for img in list(bpy.data.images):
+    if img.users == 0:
+        bpy.data.images.remove(img)
 for img in bpy.data.images:
     limit = CFG.get("base_texture", 2048) if img.name in base_imgs else TEX
     if img.size[0] > limit:

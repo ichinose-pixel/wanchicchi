@@ -22,7 +22,8 @@ import { blobShadow, tennisBall } from "./textures";
 import { dressUp } from "./outfit3d";
 import { Platform } from "react-native";
 
-export type Capture = () => Promise<string | null>;
+/** 撮影。frames を渡すと、そのコマ数だけ描いてから撮る（動きが画面に届くのを待つ） */
+export type Capture = (frames?: number) => Promise<string | null>;
 type Outfit = { collar: string | null; bandana: string | null };
 
 export type WorldCommand = { n: number; c: Command };
@@ -52,7 +53,8 @@ type Props = {
 };
 
 export function DogWorld({ model, ageDays, mood, cmd, onPet, onError, outfit, onCapture, onReady, stage, personality = null, known = [], onEvent }: Props) {
-  const gltf = useGltf(model.src, onError);
+  // 読み終わったモデルと、その寸法（差し替え中は前のモデルのまま）
+  const loaded = useGltf(model, onError);
   // ふるまいはモデルを差し替えても続く（眠っている間に差し替えるので、起きても同じ場所にいる）
   const brain = useRef<BrainState>(createBrain(mood, growth(ageDays).size, { stage, personality, known }));
   const knownKey = known.join(",");
@@ -77,7 +79,7 @@ export function DogWorld({ model, ageDays, mood, cmd, onPet, onError, outfit, on
       <Environment night={night} />
       <Lights night={night} />
       <Room night={night} />
-      {gltf ? <World gltf={gltf} spec={model} brain={brain} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} outfit={outfit} onEvent={onEvent} onReady={onReady} /> : null}
+      {loaded ? <World key={String(loaded.spec.src)} gltf={loaded.gltf} spec={loaded.spec} brain={brain} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} outfit={outfit} onEvent={onEvent} onReady={onReady} /> : null}
       {onCapture ? <Camera onCapture={onCapture} /> : null}
     </Canvas>
   );
@@ -86,9 +88,16 @@ export function DogWorld({ model, ageDays, mood, cmd, onPet, onError, outfit, on
 /** 撮影：いまの画面を JPEG にする（web は data URI、スマホは一時ファイルの URI） */
 function Camera({ onCapture }: { onCapture: (c: Capture) => void }) {
   const { gl, scene, camera } = useThree();
+  const count = useRef(0);
+  const waiting = useRef<{ at: number; done: () => void }[]>([]);
+  useFrame(() => {
+    count.current += 1;
+    waiting.current = waiting.current.filter((w) => (count.current >= w.at ? (w.done(), false) : true));
+  });
   useEffect(() => {
-    onCapture(async () => {
+    onCapture(async (frames = 0) => {
       try {
+        if (frames > 0) await new Promise<void>((done) => waiting.current.push({ at: count.current + frames, done }));
         gl.render(scene, camera);
         if (Platform.OS === "web") return gl.domElement.toDataURL("image/jpeg", 0.88);
         const { GLView } = await import("expo-gl");
