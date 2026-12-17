@@ -67,11 +67,14 @@ export function sceneForMood(mood: Mood): Scene {
 }
 
 /** アルバム用：その子の全写真（キー順） */
+const GROUP_ORDER: Group[] = ["baby", "young", "adult"];
+const SCENE_ORDER: Scene[] = ["base", "idle", "happy", "eat", "play", "walk", "bath", "pet", "sleepy", "sleep", "sad"];
+
 export function allShots(dogId: string): Shot[] {
   const imgs = DOG_IMAGES[dogId];
   if (!imgs) return [];
-  return (Object.keys(imgs) as Group[]).flatMap((g) =>
-    Object.entries(imgs[g] ?? {}).map(([s, src]) => ({ key: `${g}/${s}`, source: src as ImageSourcePropType })),
+  return GROUP_ORDER.flatMap((g) =>
+    SCENE_ORDER.filter((s) => imgs[g]?.[s]).map((s) => ({ key: `${g}/${s}`, source: imgs[g]![s]! })),
   );
 }
 

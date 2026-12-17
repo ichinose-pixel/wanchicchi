@@ -211,3 +211,10 @@ describe("昼と夜", () => {
     assert.ok(night.stats.energy > day.stats.energy);
   });
 });
+
+describe("アルバム", () => {
+  it("むかえた日に「はじめて会った日」の写真が入る", () => {
+    assert.deepEqual(newPet().seen, ["baby/base"]);
+    assert.deepEqual(createPet("x", PRESETS[0].traits, null, null).seen, []);
+  });
+});
