@@ -1,3 +1,4 @@
+import { MILESTONES } from "./milestones";
 import type { DogTraits, Mood, Pet, Stage, Stats } from "./types";
 
 const HOUR = 3600_000;
@@ -32,8 +33,15 @@ const isNight = (t: number) => {
   return h >= 22 || h < 7;
 };
 
-export function createPet(name: string, traits: DogTraits, photo: string | null, dogId: string | null = null): Pet {
-  const now = Date.now();
+/** 日付のキー（端末のローカル時刻） */
+export const dayKey = (t: number) => {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+};
+
+export const TREATS_PER_DAY = 3;
+
+export function createPet(name: string, traits: DogTraits, photo: string | null, dogId: string | null = null, now = Date.now()): Pet {
   return {
     version: 1,
     name,
@@ -51,9 +59,69 @@ export function createPet(name: string, traits: DogTraits, photo: string | null,
     timeOffset: 0,
     lastWalkAt: 0,
     stage: 0,
-    counts: { feed: 0, play: 0, pet: 0, bath: 0, walk: 0 },
+    counts: { feed: 0, play: 0, pet: 0, bath: 0, walk: 0, treat: 0 },
     diary: [{ at: now, text: `${name}がうちにやってきた。はじめまして、よろしくね。` }],
+    adoptedAt: now,
+    treats: { day: dayKey(now), n: 0 },
+    milestones: [],
+    celebrate: [],
+    visits: { last: dayKey(now), streak: 1, best: 1, total: 1 },
   };
+}
+
+/**
+ * 保存データを今の形にそろえる。古い版で保存したデータも読めるようにする。
+ * 壊れたデータなら null（呼び出し側で最初からにする）。
+ */
+export function migrate(raw: unknown): Pet | null {
+  if (!raw || typeof raw !== "object") return null;
+  const p = raw as Partial<Pet>;
+  if (p.version !== 1 || typeof p.name !== "string" || !p.stats || !p.traits || typeof p.bornAt !== "number") return null;
+  const diary = Array.isArray(p.diary) ? p.diary : [];
+  const adoptedAt = p.adoptedAt ?? diary[diary.length - 1]?.at ?? p.bornAt;
+  const last = p.lastTick ?? adoptedAt;
+  return {
+    ...(p as Pet),
+    dogId: p.dogId ?? null,
+    photo: p.photo ?? null,
+    timeOffset: p.timeOffset ?? 0,
+    lastWalkAt: p.lastWalkAt ?? 0,
+    lastTick: last,
+    diary,
+    seen: p.seen ?? [],
+    counts: { feed: 0, play: 0, pet: 0, bath: 0, walk: 0, treat: 0, ...(p.counts ?? {}) },
+    adoptedAt,
+    treats: p.treats ?? { day: dayKey(last), n: 0 },
+    milestones: p.milestones ?? [],
+    celebrate: p.celebrate ?? [],
+    visits: p.visits ?? { last: dayKey(last), streak: 1, best: 1, total: 1 },
+  };
+}
+
+/** 新しく達成した「できたこと」を記録し、日記に書いてお祝い待ちに入れる */
+export function checkMilestones(pet: Pet, now = nowFor(pet)): Pet {
+  const got = MILESTONES.filter((m) => !pet.milestones.includes(m.id) && m.done(pet, now));
+  if (!got.length) return pet;
+  let next: Pet = { ...pet, milestones: [...pet.milestones, ...got.map((m) => m.id)], celebrate: [...pet.celebrate, ...got.map((m) => m.id)] };
+  for (const m of got) next = log(next, now, m.text(pet.name));
+  return next;
+}
+
+/** お祝いを見終えた */
+export function clearCelebration(pet: Pet, id: string): Pet {
+  return { ...pet, celebrate: pet.celebrate.filter((x) => x !== id) };
+}
+
+/** アプリを開いた（会いに来た）。連続日数を数え、久しぶりなら日記に書く */
+export function visit(pet: Pet, now = nowFor(pet)): Pet {
+  const today = dayKey(now);
+  if (pet.visits.last === today) return pet;
+  const yesterday = dayKey(now - DAY);
+  const streak = pet.visits.last === yesterday ? pet.visits.streak + 1 : 1;
+  let next: Pet = { ...pet, visits: { last: today, streak, best: Math.max(pet.visits.best, streak), total: pet.visits.total + 1 } };
+  const away = now - pet.lastTick;
+  if (away > 2 * DAY) next = log(next, now, `ひさしぶりに${pet.name}に会えた。しっぽがちぎれそうなくらい喜んでいた。`);
+  return checkMilestones(next, now);
 }
 
 /**
@@ -61,17 +129,25 @@ export function createPet(name: string, traits: DogTraits, photo: string | null,
  * 思い出の子を扱うアプリなので、放置しても死んだり家出したりはしない（最低値で止まり、さみしがるだけ）。
  */
 export function tick(pet: Pet, now = nowFor(pet)): Pet {
-  const hours = Math.min(48, Math.max(0, (now - pet.lastTick) / HOUR));
+  // 端末の時計が戻された場合は、その時刻から数え直す
+  if (now < pet.lastTick) return { ...pet, lastTick: now };
+  const hours = Math.min(48, (now - pet.lastTick) / HOUR);
   if (hours < 1 / 60) return pet;
-  const s = pet.stats;
-  const sleeping = pet.sleeping || isNight(now);
-  const stats: Stats = {
-    hunger: clamp(s.hunger - 6 * hours * (sleeping ? 0.4 : 1)),
-    happy: clamp(s.happy - 4 * hours * (sleeping ? 0.3 : 1)),
-    clean: clamp(s.clean - 2 * hours),
-    energy: clamp(s.energy + (sleeping ? 25 : -3) * hours),
-  };
-  let next: Pet = { ...pet, stats, lastTick: now, sleeping: pet.sleeping && stats.energy < 100 };
+  // 1時間ずつ進めて、昼と夜で減り方を変える（夜は眠っているのでゆっくり減り、げんきが回復する）
+  const stats: Stats = { ...pet.stats };
+  let napping = pet.sleeping;
+  const start = now - hours * HOUR;
+  for (let done = 0; done < hours; ) {
+    const step = Math.min(1, hours - done);
+    const sleeping = napping || isNight(start + (done + step / 2) * HOUR);
+    stats.hunger = clamp(stats.hunger - 6 * step * (sleeping ? 0.4 : 1));
+    stats.happy = clamp(stats.happy - 4 * step * (sleeping ? 0.3 : 1));
+    stats.clean = clamp(stats.clean - 2 * step);
+    stats.energy = clamp(stats.energy + (sleeping ? 25 : -3) * step);
+    if (napping && stats.energy >= 100) napping = false;
+    done += step;
+  }
+  let next: Pet = { ...pet, stats, lastTick: now, sleeping: napping };
   if (next.sleeping === false && pet.sleeping) next = log(next, now, `${pet.name}がおひるねから起きた。のびーっ。`);
 
   // 成長チェック
@@ -79,7 +155,7 @@ export function tick(pet: Pet, now = nowFor(pet)): Pet {
   if (stage > next.stage) {
     next = log({ ...next, stage }, now, `${pet.name}が「${STAGES[stage].label}」になった！ 少し大きくなったね。`);
   }
-  return next;
+  return checkMilestones(next, now);
 }
 
 export function moodOf(pet: Pet, now = nowFor(pet)): Mood {
@@ -92,10 +168,10 @@ export function moodOf(pet: Pet, now = nowFor(pet)): Mood {
 }
 
 function log(pet: Pet, at: number, text: string): Pet {
-  return { ...pet, diary: [{ at, text }, ...pet.diary].slice(0, 300) };
+  return { ...pet, diary: [{ at, text }, ...pet.diary].slice(0, 1000) };
 }
 
-export type ActionId = "feed" | "play" | "pet" | "bath" | "walk" | "sleep";
+export type ActionId = "feed" | "treat" | "play" | "pet" | "bath" | "walk" | "sleep";
 export type ActionResult = { pet: Pet; say: string; ok: boolean };
 
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
@@ -116,7 +192,7 @@ export function act(pet: Pet, id: ActionId): ActionResult {
   const n = p.name;
   const counts = { ...p.counts };
   const done = (next: Partial<Pet>, say: string, bond = 0): ActionResult => ({
-    pet: { ...p, ...next, stats: s, counts, bond: p.bond + bond },
+    pet: checkMilestones({ ...p, ...next, stats: s, counts, bond: p.bond + bond }, now),
     say,
     ok: true,
   });
@@ -131,6 +207,16 @@ export function act(pet: Pet, id: ActionId): ActionResult {
       s.happy = clamp(s.happy + 3);
       counts.feed++;
       return done({}, pick(["おいしい〜！", "もぐもぐ…", "おかわりある？", "ごちそうさま！"]), 1);
+    case "treat": {
+      const today = dayKey(now);
+      const used = p.treats.day === today ? p.treats.n : 0;
+      if (used >= TREATS_PER_DAY) return no("おやつは また あしたね");
+      if (s.hunger > 95) return no("もうはいらないよ〜");
+      s.hunger = clamp(s.hunger + 10);
+      s.happy = clamp(s.happy + 12);
+      counts.treat++;
+      return done({ treats: { day: today, n: used + 1 } }, pick(["やったー！おやつ！", "これ だいすき！", "もういっこ…だめ？"]), 2);
+    }
     case "play":
       if (s.energy < 15) return no("もうへとへと…ねむいよ");
       s.happy = clamp(s.happy + 25);
@@ -183,8 +269,26 @@ export function idleLine(pet: Pet, mood: Mood) {
 
 /** 写真をアルバムに入れる */
 export function markSeen(pet: Pet, key: string): Pet {
-  const seen = pet.seen ?? [];
-  return seen.includes(key) ? pet : { ...pet, seen: [...seen, key] };
+  return pet.seen.includes(key) ? pet : { ...pet, seen: [...pet.seen, key] };
+}
+
+/** きょう残っているおやつの数 */
+export function treatsLeft(pet: Pet, now = nowFor(pet)) {
+  return pet.treats.day === dayKey(now) ? Math.max(0, TREATS_PER_DAY - pet.treats.n) : TREATS_PER_DAY;
+}
+
+/** おなかが「すいた」（25未満）になるまでの時間（ミリ秒）。通知の予定に使う。夜はゆっくり減るので短めに見積もる */
+export function msUntilHungry(pet: Pet) {
+  const h = pet.stats.hunger;
+  if (h < 25) return 0;
+  return ((h - 25) / 6) * HOUR;
+}
+
+/** 名前を変える */
+export function rename(pet: Pet, name: string): Pet {
+  const n = name.trim();
+  if (!n || n === pet.name) return pet;
+  return log({ ...pet, name: n }, nowFor(pet), `きょうから「${n}」と呼ぶことにした。`);
 }
 
 /** 開発用：時間を進める */

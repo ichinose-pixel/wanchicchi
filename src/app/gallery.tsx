@@ -1,3 +1,4 @@
+import { Redirect } from "expo-router";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Puppy } from "../components/Puppy";
 import { PRESETS } from "../lib/defaults";
@@ -7,6 +8,7 @@ import type { Mood, Stage } from "../lib/types";
 
 /** 開発用：全パターンの描画確認（/gallery） */
 export default function Gallery() {
+  if (!__DEV__) return <Redirect href="/" />;
   const moods: Mood[] = ["happy", "normal", "sad", "sleepy"];
   return (
     <ScrollView contentContainerStyle={s.wrap}>

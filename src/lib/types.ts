@@ -41,11 +41,23 @@ export type Pet = {
   timeOffset: number;
   lastWalkAt: number;
   stage: Stage;
-  counts: { feed: number; play: number; pet: number; bath: number; walk: number };
+  counts: Counts;
   diary: DiaryEntry[];
   /** アルバムに入った写真のキー（例 baby/eat） */
-  seen?: string[];
+  seen: string[];
+  /** うちに来た日時（成長を止めても動かない） */
+  adoptedAt: number;
+  /** その日のおやつ回数 */
+  treats: { day: string; n: number };
+  /** 達成した「できたこと」の ID */
+  milestones: string[];
+  /** まだお祝いしていない「できたこと」の ID */
+  celebrate: string[];
+  /** 会いに来た日の記録（連続日数） */
+  visits: { last: string; streak: number; best: number; total: number };
 };
+
+export type Counts = { feed: number; play: number; pet: number; bath: number; walk: number; treat: number };
 
 export type Stage = 0 | 1 | 2 | 3;
 export type Mood = "happy" | "normal" | "sad" | "sleepy" | "sleeping";

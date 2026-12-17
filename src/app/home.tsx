@@ -1,22 +1,26 @@
 import * as Haptics from "expo-haptics";
 import { Redirect, router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ActionIcon } from "../components/Icons";
 import { PhotoStage } from "../components/PhotoStage";
 import { Puppy } from "../components/Puppy";
-import { StatBar } from "../components/ui";
-import { act, ageDays, idleLine, markSeen, moodOf, STAGES, type ActionId } from "../lib/game";
+import { Button, StatBar } from "../components/ui";
+import { act, ageDays, clearCelebration, idleLine, markSeen, moodOf, nowFor, STAGES, treatsLeft, type ActionId } from "../lib/game";
+import { dayNumber, milestoneById } from "../lib/milestones";
+import { requestPermission } from "../lib/notify";
+import { useSettings } from "../lib/settings";
 import { usePet } from "../lib/store";
 import { C } from "../lib/theme";
 import { hasPhotos, pickShot, sceneForMood, type Scene } from "../media/catalog";
 
 /** お世話のあと数秒だけ見せる場面 */
-const ACTION_SCENE: Record<ActionId, Scene> = { feed: "eat", play: "play", walk: "walk", bath: "bath", sleep: "sleep", pet: "pet" };
+const ACTION_SCENE: Record<ActionId, Scene> = { feed: "eat", treat: "happy", play: "play", walk: "walk", bath: "bath", sleep: "sleep", pet: "pet" };
 
 const ACTIONS: { id: ActionId; label: string }[] = [
   { id: "feed", label: "ごはん" },
+  { id: "treat", label: "おやつ" },
   { id: "play", label: "あそぶ" },
   { id: "walk", label: "おさんぽ" },
   { id: "bath", label: "おふろ" },
@@ -27,6 +31,7 @@ const native = Platform.OS !== "web";
 
 export default function Home() {
   const { ready, pet, setPet } = usePet();
+  const { settings, update } = useSettings();
   const [say, setSay] = useState<string>("");
   const [hearts, setHearts] = useState<number[]>([]);
   const jump = useRef(new Animated.Value(0)).current;
@@ -44,7 +49,7 @@ export default function Home() {
 
   // 見た写真をアルバムに入れる
   useEffect(() => {
-    if (shot && pet && !(pet.seen ?? []).includes(shot.key)) setPet((p) => markSeen(p, shot.key));
+    if (shot && pet && !pet.seen.includes(shot.key)) setPet((p) => markSeen(p, shot.key));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shot?.key]);
 
@@ -101,14 +106,24 @@ export default function Home() {
         sceneTimer.current = setTimeout(() => setActionScene(null), id === "pet" ? 3000 : 5000);
       }
       if (id === "pet" || id === "play" || id === "walk") setHearts((h) => [...h, Date.now()]);
-      if (native) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    } else if (native) {
+      if (native && settings.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    } else if (native && settings.haptics) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
     }
   };
 
   const days = ageDays(pet);
-  const together = Math.floor((Date.now() + pet.timeOffset - pet.bornAt) / 86400000) + 1;
+  const together = dayNumber(pet, nowFor(pet));
+  const treats = treatsLeft(pet);
+  const celebrating = pet.celebrate.length ? milestoneById(pet.celebrate[0]) : undefined;
+  const totalCare = pet.counts.feed + pet.counts.play + pet.counts.walk + pet.counts.bath + pet.counts.pet;
+  const askNotify = !settings.notifyAsked && totalCare >= 3 && Platform.OS !== "web";
+  const happyShot = celebrating && photo ? pickShot(pet.dogId!, pet.stage, "happy") : null;
+
+  const answerNotify = async (yes: boolean) => {
+    const granted = yes ? await requestPermission().catch(() => false) : false;
+    update({ notifyAsked: true, notify: granted });
+  };
   const scaleY = breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 1.025] });
 
   return (
@@ -123,6 +138,9 @@ export default function Home() {
           </View>
           <Pressable style={s.album} onPress={() => router.push("/album")} accessibilityRole="button" accessibilityLabel="思い出アルバム">
             <ActionIcon id="album" size={30} />
+          </Pressable>
+          <Pressable style={s.album} onPress={() => router.push("/settings")} accessibilityRole="button" accessibilityLabel="せってい">
+            <ActionIcon id="settings" size={28} />
           </Pressable>
         </View>
 
@@ -171,6 +189,26 @@ export default function Home() {
           </View>
         )}
 
+        {!settings.tutorialDone ? (
+          <View style={s.tip}>
+            <Text style={s.tipH}>{pet.name}との暮らしかた</Text>
+            <Text style={s.tipB}>・写真をタップすると、なでてあげられます</Text>
+            <Text style={s.tipB}>・おなかやごきげんが減ってきたら、お世話してあげてね</Text>
+            <Text style={s.tipB}>・本当の時間といっしょに、少しずつ大きくなります</Text>
+            <Text style={s.tipB}>・放っておいても、いなくなったりはしません。さみしがるだけです</Text>
+            <Button label="わかった" kind="ghost" onPress={() => update({ tutorialDone: true })} style={{ marginTop: 6 }} />
+          </View>
+        ) : askNotify ? (
+          <View style={s.tip}>
+            <Text style={s.tipH}>{pet.name}がおなかをすかせたら、お知らせしますか？</Text>
+            <Text style={s.tipB}>夜（21時〜8時）は鳴らしません。せっていからいつでも変えられます。</Text>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
+              <Button label="あとで" kind="ghost" style={{ flex: 1 }} onPress={() => answerNotify(false)} />
+              <Button label="お知らせする" style={{ flex: 1 }} onPress={() => answerNotify(true)} />
+            </View>
+          </View>
+        ) : null}
+
         <View style={s.stats}>
           <StatBar label="おなか" value={pet.stats.hunger} color={C.hunger} />
           <StatBar label="ごきげん" value={pet.stats.happy} color={C.happy} />
@@ -180,9 +218,9 @@ export default function Home() {
 
         <View style={s.actions}>
           {ACTIONS.map((a) => (
-            <Pressable key={a.id} onPress={() => run(a.id)} style={({ pressed }) => [s.action, pressed && { transform: [{ scale: 0.94 }] }]} accessibilityRole="button" accessibilityLabel={a.label}>
+            <Pressable key={a.id} onPress={() => run(a.id)} style={({ pressed }) => [s.action, pressed && { transform: [{ scale: 0.94 }] }]} accessibilityRole="button" accessibilityLabel={a.id === "treat" ? `おやつ（きょう のこり${treats}）` : a.label}>
               <ActionIcon id={a.id} />
-              <Text style={s.actionText}>{a.label}</Text>
+              <Text style={s.actionText}>{a.id === "treat" ? `${a.label} ${treats}/3` : a.label}</Text>
             </Pressable>
           ))}
         </View>
@@ -190,6 +228,26 @@ export default function Home() {
           なかよし度 {pet.bond}・年齢 {days.toFixed(1)}日
         </Text>
       </ScrollView>
+
+      <Modal visible={!!celebrating} transparent animationType="fade" onRequestClose={() => celebrating && setPet((p) => clearCelebration(p, celebrating.id))}>
+        <View style={s.modalBack}>
+          {celebrating ? (
+            <View style={s.modal} accessibilityViewIsModal>
+              <Text style={s.modalKicker}>できたこと</Text>
+              <Text style={s.modalH}>{celebrating.title}</Text>
+              {happyShot ? (
+                <View style={s.modalPhoto}>
+                  <Image source={happyShot.source} style={s.modalImg} resizeMode="cover" />
+                </View>
+              ) : (
+                <Puppy traits={pet.traits} stage={pet.stage} mood="happy" size={170} uid="cele" />
+              )}
+              <Text style={s.modalB}>{celebrating.text(pet.name)}</Text>
+              <Button label="やったね！" style={{ alignSelf: "stretch" }} onPress={() => setPet((p) => clearCelebration(p, celebrating.id))} />
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -221,7 +279,7 @@ function Heart({ onDone }: { onDone: () => void }) {
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   scroll: { padding: 16, paddingBottom: 32, gap: 14, maxWidth: 560, width: "100%", alignSelf: "center" },
-  header: { flexDirection: "row", alignItems: "center", gap: 12 },
+  header: { flexDirection: "row", alignItems: "center", gap: 10 },
   name: { fontSize: 32, fontWeight: "900", color: C.ink, lineHeight: 36 },
   meta: { fontSize: 14, color: C.sub, fontWeight: "700", marginTop: 2 },
   album: { width: 52, height: 52, borderRadius: 26, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
@@ -241,7 +299,17 @@ const s = StyleSheet.create({
   heart: { position: "absolute", top: 40 },
   stats: { backgroundColor: "#fff", borderRadius: 20, padding: 14, gap: 10, flexDirection: "row", flexWrap: "wrap", columnGap: 16 },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 10, justifyContent: "space-between" },
-  action: { flexGrow: 1, flexBasis: "17%", minWidth: 62, minHeight: 76, backgroundColor: "#fff", borderRadius: 18, alignItems: "center", justifyContent: "center", gap: 4 },
+  action: { flexGrow: 1, flexBasis: "30%", minWidth: 90, minHeight: 72, backgroundColor: "#fff", borderRadius: 18, alignItems: "center", justifyContent: "center", gap: 4 },
   actionText: { fontSize: 13, fontWeight: "800", color: C.ink },
   bond: { textAlign: "center", fontSize: 13, color: C.sub },
+  tip: { backgroundColor: "#fff", borderRadius: 20, padding: 16, gap: 4, borderWidth: 2, borderColor: "#FFD9C9" },
+  tipH: { fontSize: 16, fontWeight: "900", color: C.ink, marginBottom: 2 },
+  tipB: { fontSize: 14, lineHeight: 21, color: C.ink },
+  modalBack: { flex: 1, backgroundColor: "rgba(59,42,32,0.45)", alignItems: "center", justifyContent: "center", padding: 24 },
+  modal: { backgroundColor: "#fff", borderRadius: 28, padding: 22, alignItems: "center", gap: 10, width: "100%", maxWidth: 400 },
+  modalKicker: { fontSize: 13, fontWeight: "900", color: C.accent, letterSpacing: 2 },
+  modalH: { fontSize: 24, fontWeight: "900", color: C.ink, textAlign: "center" },
+  modalPhoto: { width: "70%", aspectRatio: 3 / 4, borderRadius: 20, overflow: "hidden", backgroundColor: C.wall },
+  modalImg: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
+  modalB: { fontSize: 16, lineHeight: 25, color: C.ink, textAlign: "center" },
 });

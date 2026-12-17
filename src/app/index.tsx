@@ -62,6 +62,17 @@ export default function Welcome() {
           ))}
         </View>
         <Button label="うちの子をむかえる" onPress={() => router.push("/create")} />
+        <Text style={s.legal}>
+          はじめることで、
+          <Text style={s.link} onPress={() => router.push("/legal/terms")} accessibilityRole="link">
+            利用規約
+          </Text>
+          と
+          <Text style={s.link} onPress={() => router.push("/legal/privacy")} accessibilityRole="link">
+            プライバシーポリシー
+          </Text>
+          に同意したものとみなします。
+        </Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -83,5 +94,7 @@ const s = StyleSheet.create({
   points: { gap: 10 },
   point: { backgroundColor: "#fff", borderRadius: 18, padding: 14 },
   pointH: { fontSize: 16, fontWeight: "800", color: C.ink },
+  legal: { fontSize: 13, lineHeight: 20, color: C.sub, textAlign: "center" },
+  link: { color: C.accentDark, textDecorationLine: "underline", fontWeight: "700" },
   pointB: { fontSize: 14, color: C.sub, marginTop: 2 },
 });

@@ -1,10 +1,10 @@
 import { Redirect, router } from "expo-router";
 import { useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Puppy } from "../components/Puppy";
-import { Button } from "../components/ui";
-import { moodOf, setGrowthPaused, skipTime, STAGES } from "../lib/game";
+import { moodOf, STAGES } from "../lib/game";
+import { MILESTONES } from "../lib/milestones";
 import { usePet } from "../lib/store";
 import { C } from "../lib/theme";
 import { allShots, GROUP_LABEL, hasPhotos, SHOT_LABEL, type Group } from "../media/catalog";
@@ -15,20 +15,22 @@ const fmt = (t: number) => {
 };
 
 export default function Album() {
-  const { ready, pet, setPet } = usePet();
-  const [confirmReset, setConfirmReset] = useState(false);
+  const { ready, pet } = usePet();
+  const [diaryAll, setDiaryAll] = useState(false);
   if (!ready) return null;
   if (!pet) return <Redirect href="/" />;
 
   const c = pet.counts;
   const photo = hasPhotos(pet.dogId);
   const shots = photo ? allShots(pet.dogId!) : [];
-  const seen = new Set(pet.seen ?? []);
+  const seen = new Set(pet.seen);
+  const got = new Set(pet.milestones);
   const figures: [string, number][] = [
     ["おさんぽ", c.walk],
     ["ごはん", c.feed],
     ["なでた", c.pet],
     ["あそんだ", c.play],
+    ["会えた日", pet.visits.total],
   ];
 
   return (
@@ -87,50 +89,37 @@ export default function Album() {
 
         <Text style={s.h2}>にっき</Text>
         <View style={s.card}>
-          {pet.diary.map((e, i) => (
+          {(diaryAll ? pet.diary : pet.diary.slice(0, 20)).map((e, i) => (
             <View key={`${e.at}-${i}`} style={[s.entry, i > 0 && s.entryLine]}>
               <Text style={s.entryAt}>{fmt(e.at)}</Text>
               <Text style={s.entryText}>{e.text}</Text>
             </View>
           ))}
+          {!diaryAll && pet.diary.length > 20 ? (
+            <Pressable onPress={() => setDiaryAll(true)} accessibilityRole="button" style={[s.entryLine, { minHeight: 48, alignItems: "center", justifyContent: "center" }]}>
+              <Text style={[s.rowH, { color: C.accent }]}>もっと見る（あと{pet.diary.length - 20}件）</Text>
+            </Pressable>
+          ) : null}
         </View>
 
-        <Text style={s.h2}>せってい</Text>
+        <Text style={s.h2}>
+          できたこと {got.size} / {MILESTONES.length}
+        </Text>
         <View style={s.card}>
-          <View style={s.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.rowH}>成長をとめる</Text>
-              <Text style={s.rowB}>オンにすると、いまの姿のまま暮らせます</Text>
-            </View>
-            <Switch value={pet.growthPaused} onValueChange={(v) => setPet((p) => setGrowthPaused(p, v))} trackColor={{ true: C.accent }} accessibilityLabel="成長をとめる" />
-          </View>
-        </View>
-
-        <Text style={s.h2}>試作用</Text>
-        <View style={[s.card, { gap: 10 }]}>
-          <Text style={s.rowB}>製品版では外す、動作確認用の時間スキップです。</Text>
-          <View style={{ flexDirection: "row", gap: 10 }}>
-            <Button kind="ghost" label="+6時間" style={{ flex: 1 }} onPress={() => setPet((p) => skipTime(p, 6))} />
-            <Button kind="ghost" label="+3日" style={{ flex: 1 }} onPress={() => setPet((p) => skipTime(p, 72))} />
-          </View>
-          {confirmReset ? (
-            <View style={{ gap: 8 }}>
-              <Text style={s.rowH}>{pet.name}とのデータを消して、最初からやり直しますか？</Text>
-              <View style={{ flexDirection: "row", gap: 10 }}>
-                <Button kind="ghost" label="やめる" style={{ flex: 1 }} onPress={() => setConfirmReset(false)} />
-                <Button
-                  label="消す"
-                  style={{ flex: 1, backgroundColor: C.accentDark }}
-                  onPress={() => {
-                    setPet(null);
-                    router.replace("/");
-                  }}
-                />
+          {MILESTONES.map((m, i) => {
+            const ok = got.has(m.id);
+            return (
+              <View key={m.id} style={[s.ms, i > 0 && s.entryLine]}>
+                <View style={[s.medal, ok && s.medalOn]}>
+                  <Text style={[s.medalText, ok && { color: "#fff" }]}>{ok ? "★" : "・"}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.rowH, !ok && { color: C.sub }]}>{ok ? m.title : "？？？"}</Text>
+                  <Text style={s.rowB}>{ok ? m.text(pet.name) : `ヒント：${m.hint}`}</Text>
+                </View>
               </View>
-            </View>
-          ) : (
-            <Button kind="ghost" label="最初からやり直す" onPress={() => setConfirmReset(true)} />
-          )}
+            );
+          })}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -156,16 +145,19 @@ const s = StyleSheet.create({
   locked: { backgroundColor: "#EFE2D2", alignItems: "center", justifyContent: "center" },
   lockedText: { fontSize: 24, fontWeight: "900", color: "#CDB8A4" },
   cellText: { fontSize: 13, color: C.sub, fontWeight: "700" },
-  figures: { flexDirection: "row", gap: 8 },
+  figures: { flexDirection: "row", gap: 6 },
   fig: { flex: 1, backgroundColor: "#fff", borderRadius: 16, paddingVertical: 12, alignItems: "center" },
-  figN: { fontSize: 28, fontWeight: "900", color: C.accent },
-  figL: { fontSize: 13, fontWeight: "700", color: C.sub },
+  figN: { fontSize: 24, fontWeight: "900", color: C.accent },
+  figL: { fontSize: 12, fontWeight: "700", color: C.sub },
   card: { backgroundColor: "#fff", borderRadius: 20, padding: 16 },
   entry: { paddingVertical: 10, gap: 2 },
   entryLine: { borderTopWidth: 1, borderTopColor: C.line },
   entryAt: { fontSize: 13, color: C.sub, fontWeight: "700" },
   entryText: { fontSize: 16, color: C.ink, lineHeight: 24 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12 },
+  ms: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
+  medal: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#F4E6D6", alignItems: "center", justifyContent: "center" },
+  medalOn: { backgroundColor: "#FFB547" },
+  medalText: { fontSize: 18, fontWeight: "900", color: "#CDB8A4" },
   rowH: { fontSize: 16, fontWeight: "800", color: C.ink },
   rowB: { fontSize: 14, color: C.sub, marginTop: 2 },
 });

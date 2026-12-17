@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { tick } from "./game";
+import { AppState } from "react-native";
+import { migrate, tick, visit } from "./game";
 import type { Pet } from "./types";
 
 const KEY = "wanchicchi/pet/v1";
@@ -22,8 +23,9 @@ export function PetProvider({ children }: { children: ReactNode }) {
     AsyncStorage.getItem(KEY)
       .then((raw) => {
         if (!raw) return;
-        const saved = JSON.parse(raw) as Pet;
-        if (saved?.version === 1) setPetState(tick(saved));
+        const saved = migrate(JSON.parse(raw));
+        if (saved) setPetState(visit(tick(saved)));
+        else console.warn("saved pet is unreadable");
       })
       .catch((e) => console.warn("load failed", e))
       .finally(() => {
@@ -39,10 +41,16 @@ export function PetProvider({ children }: { children: ReactNode }) {
     job.catch((e) => console.warn("save failed", e));
   }, [pet]);
 
-  // 1分ごとに時間経過を反映
+  // 1分ごとに時間経過を反映。アプリに戻ってきたときもすぐ反映する
   useEffect(() => {
     const id = setInterval(() => setPetState((p) => (p ? tick(p) : p)), 60_000);
-    return () => clearInterval(id);
+    const sub = AppState.addEventListener("change", (st) => {
+      if (st === "active") setPetState((p) => (p ? visit(tick(p)) : p));
+    });
+    return () => {
+      clearInterval(id);
+      sub.remove();
+    };
   }, []);
 
   const setPet = useCallback<Ctx["setPet"]>((next) => {
