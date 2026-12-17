@@ -46,11 +46,11 @@ export function Chip({ label, active, onPress, swatch }: { label?: string; activ
 /** もどるボタン（丸い矢印と文字） */
 export function BackButton({ label = "もどる", onPress }: { label?: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [s.back, pressed && { opacity: 0.6 }]} hitSlop={6}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label || "もどる"} style={({ pressed }) => [s.back, pressed && { opacity: 0.6 }]} hitSlop={6}>
       <View style={s.backDot}>
         <Text style={s.backArrow}>‹</Text>
       </View>
-      <Text style={s.backText}>{label}</Text>
+      {label ? <Text style={s.backText}>{label}</Text> : null}
     </Pressable>
   );
 }

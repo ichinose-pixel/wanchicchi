@@ -44,6 +44,22 @@ export const dayKey = (t: number) => {
 
 export const TREATS_PER_DAY = 3;
 
+/** 最初にもらえるほね（ポイント） */
+export const START_BONES = 150;
+/** お世話でもらえるほね（1回）と、1日の上限 */
+export const CARE_BONES = 2;
+export const CARE_CAP = 30;
+/** できたこと1つでもらえるほね */
+export const MILESTONE_BONES = 30;
+
+/** ほねを足す（お世話のぶんは1日の上限つき） */
+export function earn(pet: Pet, n: number, from: "care" | "other" = "other", now = nowFor(pet)): { pet: Pet; got: number } {
+  const today = dayKey(now);
+  const w = pet.wallet.day === today ? pet.wallet : { ...pet.wallet, day: today, care: 0 };
+  const got = from === "care" ? Math.max(0, Math.min(n, CARE_CAP - w.care)) : n;
+  return { pet: { ...pet, wallet: { ...w, bones: w.bones + got, care: from === "care" ? w.care + got : w.care } }, got };
+}
+
 export function createPet(name: string, traits: DogTraits, photo: string | null, dogId: string | null = null, now = Date.now()): Pet {
   return {
     version: 1,
@@ -76,6 +92,17 @@ export function createPet(name: string, traits: DogTraits, photo: string | null,
     grownSeen: 0,
     personality: null,
     heights: [{ at: now, day: 1, cm: heightCm(0) }],
+    outing: null,
+    placeVisits: {},
+    wallet: { bones: START_BONES, day: dayKey(now), care: 0, bonusDay: dayKey(now) },
+    owned: [],
+    snacks: {},
+    room: { bed: null, rug: null, toy: null },
+    gachaCount: 0,
+    games: { catchBest: 0, day: dayKey(now), earned: 0, plays: 0 },
+    contest: null,
+    contestLikes: { day: dayKey(now), ids: [] },
+    contestWins: 0,
   };
 }
 
@@ -112,6 +139,17 @@ export function migrate(raw: unknown): Pet | null {
     grownSeen: p.grownSeen ?? (p.stage as Stage) ?? 0,
     personality: p.personality ?? null,
     heights: p.heights ?? [],
+    outing: p.outing ?? null,
+    placeVisits: p.placeVisits ?? {},
+    wallet: p.wallet ?? { bones: START_BONES, day: dayKey(last), care: 0, bonusDay: "" },
+    owned: p.owned ?? [],
+    snacks: p.snacks ?? {},
+    room: { bed: null, rug: null, toy: null, ...(p.room ?? {}) },
+    gachaCount: p.gachaCount ?? 0,
+    games: p.games ?? { catchBest: 0, day: dayKey(last), earned: 0, plays: 0 },
+    contest: p.contest ?? null,
+    contestLikes: p.contestLikes ?? { day: dayKey(last), ids: [] },
+    contestWins: p.contestWins ?? 0,
   };
 }
 
@@ -119,7 +157,7 @@ export function migrate(raw: unknown): Pet | null {
 export function checkMilestones(pet: Pet, now = nowFor(pet)): Pet {
   const got = MILESTONES.filter((m) => !pet.milestones.includes(m.id) && m.done(pet, now));
   if (!got.length) return pet;
-  let next: Pet = { ...pet, milestones: [...pet.milestones, ...got.map((m) => m.id)], celebrate: [...pet.celebrate, ...got.filter((m) => !m.id.startsWith("stage")).map((m) => m.id)] };
+  let next: Pet = { ...pet, wallet: { ...pet.wallet, bones: pet.wallet.bones + MILESTONE_BONES * got.length }, milestones: [...pet.milestones, ...got.map((m) => m.id)], celebrate: [...pet.celebrate, ...got.filter((m) => !m.id.startsWith("stage")).map((m) => m.id)] };
   for (const m of got) next = log(next, now, m.text(pet.name));
   return next;
 }
@@ -254,7 +292,7 @@ export function act(pet: Pet, id: ActionId): ActionResult {
   const n = p.name;
   const counts = { ...p.counts };
   const done = (next: Partial<Pet>, say: string, bond = 0): ActionResult => ({
-    pet: checkMilestones({ ...p, ...next, stats: s, counts, bond: p.bond + bond }, now),
+    pet: checkMilestones(earn({ ...p, ...next, stats: s, counts, bond: p.bond + bond }, CARE_BONES, "care", now).pet, now),
     say,
     ok: true,
   });

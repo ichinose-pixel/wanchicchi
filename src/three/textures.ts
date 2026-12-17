@@ -109,13 +109,10 @@ export const fabric = (base: RGB, seed = 1) =>
   });
 
 /** 丸いラグ（同心円の織り模様。circleGeometry の UV に合わせる） */
-export const rug = () =>
-  cached("rug", () => {
+export const rug = (a: RGB = [240, 222, 204], b: RGB = [232, 208, 188], edge: RGB = [196, 150, 126]) =>
+  cached(`rug${a.join()}${b.join()}${edge.join()}`, () => {
     const N = 512;
     const n = noise2(9, 64);
-    const a: RGB = [240, 222, 204];
-    const b: RGB = [232, 208, 188];
-    const edge: RGB = [196, 150, 126];
     return make(
       N,
       (x, y) => {
@@ -230,4 +227,53 @@ export const furStrands = () =>
     tex.generateMipmaps = true;
     tex.needsUpdate = true;
     return tex;
+  });
+
+/** 芝生（明るさのムラと、細かい草の筋） */
+export const grass = (tone: "park" | "run" = "park") =>
+  cached(`grass${tone}`, () => {
+    const N = 256;
+    const n = noise2(41, 8);
+    const f = noise2(42, 64);
+    const r = rng(43);
+    const a: RGB = tone === "park" ? [104, 150, 72] : [118, 170, 78];
+    const b: RGB = tone === "park" ? [140, 176, 92] : [152, 196, 96];
+    return make(N, (x, y) => {
+      const k = n((x / N) * 8, (y / N) * 8);
+      const blade = f((x / N) * 64, (y / N) * 64) * 0.5 + r() * 0.12;
+      return mul(mix(a, b, k), 0.86 + blade * 0.3);
+    });
+  });
+
+/** 土の小道 */
+export const dirt = () =>
+  cached("dirt", () => {
+    const N = 128;
+    const n = noise2(51, 16);
+    const r = rng(52);
+    return make(N, (x, y) => mul([196, 160, 116], 0.88 + n((x / N) * 16, (y / N) * 16) * 0.16 + r() * 0.06));
+  });
+
+/** 砂浜（細かい粒と、ゆるい風紋） */
+export const sand = () =>
+  cached("sand", () => {
+    const N = 256;
+    const n = noise2(61, 16);
+    const r = rng(62);
+    return make(N, (x, y) => {
+      const ripple = Math.sin((y / N) * Math.PI * 2 * 10 + n((x / N) * 16, (y / N) * 16) * 4) * 0.03;
+      return mul([236, 214, 172], 0.92 + ripple + n((x / N) * 16, (y / N) * 16) * 0.08 + r() * 0.06);
+    });
+  });
+
+/** 海（さざ波の明るい筋） */
+export const sea = () =>
+  cached("sea", () => {
+    const N = 256;
+    const n = noise2(71, 16);
+    return make(N, (x, y) => {
+      const v = n((x / N) * 16, (y / N) * 16);
+      const glint = v > 0.78 ? 1.25 : 1;
+      return mul(mix([46, 134, 186], [92, 184, 214], v), glint);
+    });
   });

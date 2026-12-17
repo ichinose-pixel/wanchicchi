@@ -1,7 +1,10 @@
 /**
  * おさんぽのおみやげ。季節と時間帯で見つかるものが変わる。集めると図鑑（アルバム）に並ぶ。
  */
-export type Souvenir = { id: string; label: string; text: string; months?: number[]; hours?: [number, number]; rare?: boolean };
+import type { PlaceId } from "./places";
+
+/** places があるものは、そのおでかけ先でしか見つからない */
+export type Souvenir = { id: string; label: string; text: string; months?: number[]; hours?: [number, number]; rare?: boolean; places?: PlaceId[] };
 
 export const SOUVENIRS: Souvenir[] = [
   { id: "leaf", label: "きれいな葉っぱ", text: "つやつやの葉っぱをくわえて帰ってきた" },
@@ -21,20 +24,29 @@ export const SOUVENIRS: Souvenir[] = [
   { id: "sunrise", label: "朝つゆの草", text: "朝つゆで足がびしょびしょ", hours: [5, 9] },
   { id: "firefly", label: "ほたるの光", text: "ほたるを目で追いかけていた", months: [6, 7], hours: [19, 23], rare: true },
   { id: "moon", label: "おつきみ", text: "まんまるのお月さまを見上げていた", hours: [18, 24] },
+  { id: "lostball", label: "忘れもののボール", text: "だれかの忘れたボールを見つけて、得意げ", places: ["park"] },
+  { id: "tennis", label: "テニスボール", text: "ドッグランでもらったテニスボールをはなさない", places: ["dogrun"] },
+  { id: "friend", label: "ともだちのにおい", text: "ドッグランで会った子と、おしりのにおいをかぎあった", places: ["dogrun"] },
+  { id: "shell", label: "貝がら", text: "波打ちぎわで白い貝がらを見つけた", places: ["beach"] },
+  { id: "driftwood", label: "流木", text: "自分よりずっと長い流木を引きずってきた", places: ["beach"] },
+  { id: "sakuragai", label: "さくら貝", text: "うすいピンクのさくら貝。宝物にしよう", places: ["beach"], rare: true },
 ];
 
-/** いまの季節・時間に見つかるもの */
-export function available(now: number) {
+/** いまの季節・時間・場所で見つかるもの（place なしはいつものおさんぽ） */
+export function available(now: number, place?: PlaceId) {
   const d = new Date(now);
   const m = d.getMonth() + 1;
   const h = d.getHours();
-  return SOUVENIRS.filter((s) => (!s.months || s.months.includes(m)) && (!s.hours || (h >= s.hours[0] && h < s.hours[1])));
+  return SOUVENIRS.filter(
+    (s) => (!s.months || s.months.includes(m)) && (!s.hours || (h >= s.hours[0] && h < s.hours[1])) && (!s.places || (place !== undefined && s.places.includes(place))),
+  );
 }
 
 /** おさんぽで見つけるおみやげを選ぶ（まだ持っていないものと季節ものが出やすい） */
-export function findSouvenir(now: number, have: Record<string, number>, rand: () => number = Math.random): Souvenir {
-  const list = available(now);
-  const weight = (s: Souvenir) => (s.rare ? 0.25 : 1) * (have[s.id] ? 1 : 2.5) * (s.months || s.hours ? 1.8 : 1);
+export function findSouvenir(now: number, have: Record<string, number>, rand: () => number = Math.random, place?: PlaceId): Souvenir {
+  const list = available(now, place);
+  // おでかけ先ならではのものが出やすい
+  const weight = (s: Souvenir) => (s.rare ? 0.25 : 1) * (have[s.id] ? 1 : 2.5) * (s.months || s.hours ? 1.8 : 1) * (s.places ? 3 : 1);
   const total = list.reduce((a, s) => a + weight(s), 0);
   let r = rand() * total;
   for (const s of list) {

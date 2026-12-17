@@ -67,7 +67,28 @@ export type Pet = {
   personality: "amaenbo" | "yancha" | "ottori" | "orikou" | null;
   /** 背くらべ：毎週の肩の高さ（cm） */
   heights: { at: number; day: number; cm: number }[];
+  /** おでかけ中なら、その行き先（src/lib/places.ts）と出かけた時刻・見つけた数 */
+  outing: { place: "park" | "dogrun" | "beach"; at: number; finds: number } | null;
+  /** おでかけ先ごとの回数 */
+  placeVisits: Partial<Record<"park" | "dogrun" | "beach", number>>;
+  /** ほね（アプリ内のポイント）。day と care は、その日お世話でもらった数（上限つき） */
+  wallet: { bones: number; day: string; care: number; bonusDay: string };
+  /** ショップ・ガチャで手に入れたもの（おやつ以外。src/lib/shop.ts の id） */
+  owned: string[];
+  /** 買ったおやつの残り */
+  snacks: Record<string, number>;
+  /** おへやに置いているもの */
+  room: Record<RoomSlot, string | null>;
+  gachaCount: number;
+  /** ミニゲーム：いちばんの点と、その日にもらったほね（上限つき） */
+  games: { catchBest: number; day: string; earned: number; plays: number };
+  /** フォトコンテストに出している写真（週ごと） */
+  contest: { week: number; photoId: string; uri: string; at: number; claimed: boolean } | null;
+  contestLikes: { day: string; ids: string[] };
+  contestWins: number;
 };
+
+export type RoomSlot = "bed" | "rug" | "toy";
 
 export type Counts = { feed: number; play: number; pet: number; bath: number; walk: number; treat: number };
 

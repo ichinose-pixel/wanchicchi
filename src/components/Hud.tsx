@@ -111,7 +111,7 @@ export const TABS: { id: TabId; label: string; icon: UiIconId; href: string }[] 
   { id: "album", label: "アルバム", icon: "album", href: "/album" },
 ];
 /** まだ作っていないタブは出さない */
-export const READY_TABS = new Set<TabId>(["home", "album"]);
+export const READY_TABS = new Set<TabId>(["home", "outing", "play", "shop", "album"]);
 
 /** 下のタブ。今いる画面はさし色で示す */
 export function TabBar({ current }: { current: TabId }) {

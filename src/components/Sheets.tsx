@@ -2,7 +2,7 @@
  * ホーム画面から開く下からのシート：しつけ（芸の練習）と、きせかえ。
  */
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { OUTFITS, type OutfitKind } from "../lib/outfits";
+import { canWear, OUTFITS, type OutfitKind } from "../lib/outfits";
 import { mastered, successRate, TRICKS, type TrickId } from "../lib/tricks";
 import type { Pet } from "../lib/types";
 import { C, SHADOW, SHADOW_S } from "../lib/theme";
@@ -68,7 +68,7 @@ const KIND_LABEL: Record<OutfitKind, string> = { collar: "首輪", bandana: "バ
 export function OutfitSheet({ pet, visible, onClose, onPick }: { pet: Pet; visible: boolean; onClose: () => void; onPick: (kind: OutfitKind, id: string | null) => void }) {
   return (
     <Sheet visible={visible} title="きせかえ" onClose={onClose}>
-      <Text style={s.note}>なかよし度が上がると、新しいものが増えます。</Text>
+      <Text style={s.note}>なかよし度が上がると増えます。ショップやガチャでも手に入ります。</Text>
       {(["collar", "bandana"] as OutfitKind[]).map((kind) => (
         <View key={kind} style={{ gap: 8 }}>
           <Text style={s.kind}>{KIND_LABEL[kind]}</Text>
@@ -77,8 +77,8 @@ export function OutfitSheet({ pet, visible, onClose, onPick }: { pet: Pet; visib
               <View style={[s.swatch, { backgroundColor: "#F1E7DB" }]} />
               <Text style={s.itemText}>なし</Text>
             </Pressable>
-            {OUTFITS.filter((o) => o.kind === kind).map((o) => {
-              const open = pet.bond >= o.bond;
+            {OUTFITS.filter((o) => o.kind === kind && (!o.shop || pet.owned.includes(o.id))).map((o) => {
+              const open = canWear(o, pet.bond, pet.owned);
               const on = pet.outfit[kind] === o.id;
               return (
                 <Pressable

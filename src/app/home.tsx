@@ -1,10 +1,11 @@
 import * as Haptics from "expo-haptics";
-import { Redirect, router, useIsFocused } from "expo-router";
+import { Redirect, router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, Image, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ActionIcon, UiIcon } from "../components/Icons";
-import { CareButton, RailButton, StatRing, TabBar } from "../components/Hud";
+import { UiIcon } from "../components/Icons";
+import { CareButton, Points, RailButton, StatRing, TabBar } from "../components/Hud";
+import { CameraMode, Flash, Heart } from "../components/StageOverlays";
 import { PhotoStage } from "../components/PhotoStage";
 import { Puppy } from "../components/Puppy";
 import { Button } from "../components/ui";
@@ -29,6 +30,9 @@ import type { Capture } from "../three/DogWorld";
 import { OutfitSheet, TrickSheet } from "../components/Sheets";
 import { practice, TRICKS, type TrickId } from "../lib/tricks";
 import { savePhoto } from "../lib/photos";
+import { comeHome } from "../lib/outing";
+import { dailyBonus, giveSnack, itemById } from "../lib/shop";
+import type { Deco } from "../three/Room";
 
 /** お世話のあと数秒だけ見せる場面 */
 const ACTION_SCENE: Record<ActionId, Scene> = { feed: "eat", treat: "happy", play: "play", walk: "walk", bath: "bath", sleep: "sleep", pet: "pet" };
@@ -83,7 +87,19 @@ export default function Home() {
   const growTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const growRun = useRef(0);
 
+  const { give } = useLocalSearchParams<{ give?: string }>();
+  // ほねが増えたときの小さなお知らせ
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const notice = (text: string) => {
+    setToast(text);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3200);
+  };
+
   const mood = pet ? moodOf(pet) : "normal";
+  // この時刻までは、ひとりごと（idleLine）を言わない
+  const quietUntil = useRef(0);
   const petRef = useRef(pet);
   petRef.current = pet;
 
@@ -93,6 +109,11 @@ export default function Home() {
   const shownStage: Stage = pet ? (growing ? (growing.phase === "sleep" ? growing.from : growing.to) : pendingGrow ? pet.grownSeen : pet.stage) : 0;
   const model = pet ? modelFor(pet.dogId, shownStage) : null;
   const show3d = !!model && view3d && !failed3d;
+  const decoOf = (id: string | null | undefined) => {
+    const i = itemById(id);
+    return i ? { id: i.id, color: i.color ?? "#ccc", accent: i.accent } : null;
+  };
+  const deco: Deco | undefined = pet ? { bed: decoOf(pet.room.bed), rug: decoOf(pet.room.rug), toy: decoOf(pet.room.toy) } : undefined;
   const shot = pet && photo && !show3d ? pickShot(pet.dogId!, pet.stage, actionScene ?? sceneForMood(mood)) : null;
 
   // 成長の瞬間を始める（3Dのときは演出。写真やイラストのときはお祝いだけ）
@@ -164,6 +185,41 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // おでかけの途中でアプリを閉じていたら、帰ってきたことにする
+  useEffect(() => {
+    if (focused && pet?.outing) setPet((p) => (p.outing ? comeHome(p).pet : p));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focused, !!pet?.outing]);
+
+  // その日はじめて開いたら、ほねのボーナス
+  useEffect(() => {
+    const p = petRef.current;
+    if (!focused || !p) return;
+    const r = dailyBonus(p);
+    if (!r.got) return;
+    setPet(r.pet);
+    notice(`今日のほね +${r.got}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focused, !!pet]);
+
+  // ショップの「あげる」から来たら、おやつをあげる
+  useEffect(() => {
+    const p = petRef.current;
+    if (!focused || !give || !p || !worldReady && show3d) return;
+    router.setParams({ give: undefined });
+    const r = giveSnack(p, give);
+    setPet(r.pet);
+    // ごきげんが変わっても、ひとりごとで上書きしない
+    quietUntil.current = Date.now() + 3500;
+    speak(r.say, 3500);
+    if (r.ok) {
+      if (show3d) send({ type: "treat" });
+      hop(true);
+      setHearts((h) => [...h, Date.now()]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focused, give, worldReady]);
+
   // 見た写真をアルバムに入れる
   useEffect(() => {
     if (shot && pet && !pet.seen.includes(shot.key)) setPet((p) => markSeen(p, shot.key));
@@ -185,10 +241,10 @@ export default function Home() {
   // ときどき話しかけてくる
   useEffect(() => {
     if (!pet) return;
-    speak(idleLine(pet, mood), 4000);
+    if (Date.now() > quietUntil.current) speak(idleLine(pet, mood), 4000);
     const id = setInterval(() => {
       const p = petRef.current;
-      if (p) speak(idleLine(p, moodOf(p)), 4000);
+      if (p && Date.now() > quietUntil.current) speak(idleLine(p, moodOf(p)), 4000);
     }, 15000);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -216,6 +272,7 @@ export default function Home() {
   const run = (id: ActionId) => {
     const r = act(pet, id);
     setPet(r.pet);
+    quietUntil.current = Date.now() + 2600;
     speak(r.say);
     if (r.ok && show3d) {
       if (id === "play") send({ type: "play", ball: { x: (Math.random() * 2 - 1) * 1.2, z: -0.4 - Math.random() * 0.6 } });
@@ -320,6 +377,7 @@ export default function Home() {
                 onCapture={onCapture}
                 onEvent={onWorldEvent}
                 onReady={() => setWorldReady(true)}
+                deco={deco}
               />
             </Safe3D>
           ) : null
@@ -374,10 +432,19 @@ export default function Home() {
                   <Text style={s.growText}>なかよし度 {pet.bond}</Text>
                 )}
               </View>
-              <Pressable onPress={() => router.push("/settings")} style={({ pressed }) => [s.menu, pressed && { transform: [{ scale: 0.93 }] }]} accessibilityRole="button" accessibilityLabel="せってい">
-                <UiIcon id="menu" size={24} />
-              </Pressable>
+              <View style={s.hudRight}>
+                <Pressable onPress={() => router.push("/settings")} style={({ pressed }) => [s.menu, pressed && { transform: [{ scale: 0.93 }] }]} accessibilityRole="button" accessibilityLabel="せってい">
+                  <UiIcon id="menu" size={24} />
+                </Pressable>
+                <Points value={pet.wallet.bones} onPress={() => router.replace("/shop")} />
+              </View>
             </View>
+            {toast ? (
+              <View style={[s.toast, { top: inset.top + 118 }]} pointerEvents="none">
+                <UiIcon id="bone" size={20} />
+                <Text style={s.toastText}>{toast}</Text>
+              </View>
+            ) : null}
             <View style={[s.rings, { top: inset.top + 112 }]} pointerEvents="box-none">
               <StatRing icon="feed" value={pet.stats.hunger} color={C.hunger} label="おなか" />
               <StatRing icon="pet" value={pet.stats.happy} color={C.happy} label="ごきげん" />
@@ -487,74 +554,6 @@ export default function Home() {
   );
 }
 
-/** 撮影モード：まわりの表示を消して、枠と大きなシャッターだけにする */
-function CameraMode({ top, onShoot, onClose, onAlbum, last }: { top: number; onShoot: () => void; onClose: () => void; onAlbum: () => void; last: string | null }) {
-  const inset = useSafeAreaInsets();
-  return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <View style={[s.camTop, { paddingTop: top + 10 }]} pointerEvents="box-none">
-        <Pressable onPress={onClose} style={s.camClose} accessibilityRole="button" accessibilityLabel="撮影をやめる" hitSlop={8}>
-          <UiIcon id="close" size={22} />
-        </Pressable>
-        <View style={s.camTitle}>
-          <Text style={s.camTitleText}>撮影モード</Text>
-        </View>
-        <View style={{ width: 44 }} />
-      </View>
-      {/* 構図の目安（四すみの線） */}
-      <View style={[s.corner, { top: top + 74, left: 20, borderTopWidth: 3, borderLeftWidth: 3 }]} pointerEvents="none" />
-      <View style={[s.corner, { top: top + 74, right: 20, borderTopWidth: 3, borderRightWidth: 3 }]} pointerEvents="none" />
-      <View style={[s.corner, { bottom: 150 + inset.bottom, left: 20, borderBottomWidth: 3, borderLeftWidth: 3 }]} pointerEvents="none" />
-      <View style={[s.corner, { bottom: 150 + inset.bottom, right: 20, borderBottomWidth: 3, borderRightWidth: 3 }]} pointerEvents="none" />
-      <Text style={[s.camHint, { bottom: 132 + inset.bottom }]} pointerEvents="none">
-        犬をタップでなでる・床をタップで呼んで、いい瞬間に
-      </Text>
-      <View style={[s.camBar, { paddingBottom: inset.bottom + 18 }]}>
-        <Pressable onPress={onAlbum} style={s.camThumb} accessibilityRole="button" accessibilityLabel="アルバムを見る">
-          {last ? <Image source={{ uri: last }} style={s.camThumbImg} /> : <UiIcon id="album" size={24} color="#fff" />}
-        </Pressable>
-        <Pressable onPress={onShoot} style={({ pressed }) => [s.shutter, pressed && { transform: [{ scale: 0.92 }] }]} accessibilityRole="button" accessibilityLabel="写真を撮る">
-          <View style={s.shutterIn} />
-        </Pressable>
-        <View style={{ width: 52 }} />
-      </View>
-    </View>
-  );
-}
-
-/** シャッターの白い光 */
-function Flash() {
-  const v = useRef(new Animated.Value(0.85)).current;
-  useEffect(() => {
-    Animated.timing(v, { toValue: 0, duration: 450, useNativeDriver: native }).start();
-  }, [v]);
-  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#fff", opacity: v }]} />;
-}
-
-function Heart({ onDone }: { onDone: () => void }) {
-  const v = useRef(new Animated.Value(0)).current;
-  const dx = useRef((Math.random() - 0.5) * 120).current;
-  const done = useRef(onDone);
-  done.current = onDone;
-  useEffect(() => {
-    Animated.timing(v, { toValue: 1, duration: 1000, easing: Easing.out(Easing.quad), useNativeDriver: native }).start(() => done.current());
-  }, [v]);
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={[
-        s.heart,
-        {
-          opacity: v.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1, 1, 0] }),
-          transform: [{ translateX: dx }, { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, -110] }) }, { scale: v.interpolate({ inputRange: [0, 0.2, 1], outputRange: [0.4, 1.1, 0.9] }) }],
-        },
-      ]}
-    >
-      <ActionIcon id="pet" size={30} />
-    </Animated.View>
-  );
-}
-
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   // 犬のいる舞台。画面いっぱいに広げ、下だけ丸める
@@ -579,6 +578,9 @@ const s = StyleSheet.create({
   growTrack: { height: 6, borderRadius: 3, backgroundColor: "#F3E4D3", overflow: "hidden" },
   growFill: { height: 6, borderRadius: 3, backgroundColor: C.accent },
   growText: { fontSize: T.tiny, fontWeight: "800", color: C.sub },
+  hudRight: { alignItems: "flex-end", gap: 8 },
+  toast: { position: "absolute", alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.ink, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, zIndex: 3, ...SHADOW_S },
+  toastText: { fontSize: T.small, fontWeight: "900", color: "#fff" },
   menu: { width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.94)", alignItems: "center", justifyContent: "center", ...SHADOW_S },
   rings: { position: "absolute", left: 14, gap: 8 },
   railCol: { position: "absolute", right: 8, gap: 10, alignItems: "center" },
@@ -592,7 +594,6 @@ const s = StyleSheet.create({
   bubble: { position: "absolute", top: "34%", alignSelf: "center", maxWidth: "62%", backgroundColor: "#fff", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10, zIndex: 2, ...SHADOW_S },
   bubbleText: { fontSize: T.body + 1, fontWeight: "800", color: C.ink, textAlign: "center" },
   bubbleTail: { position: "absolute", bottom: -7, alignSelf: "center", width: 14, height: 14, backgroundColor: "#fff", transform: [{ rotate: "45deg" }] },
-  heart: { position: "absolute", top: 40 },
 
   // 下：お世話
   dock: { flexDirection: "row", marginHorizontal: 12, marginTop: 10, marginBottom: 10, paddingVertical: 10, paddingHorizontal: 4, backgroundColor: "#fff", borderRadius: R.l, ...SHADOW_S },
@@ -600,18 +601,6 @@ const s = StyleSheet.create({
   tipH: { fontSize: T.body + 1, fontWeight: "900", color: C.ink, marginBottom: 2 },
   tipB: { fontSize: T.small, lineHeight: 20, color: C.ink },
 
-  // 撮影モード
-  camTop: { position: "absolute", left: 0, right: 0, top: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14 },
-  camClose: { width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.94)", alignItems: "center", justifyContent: "center" },
-  camTitle: { backgroundColor: "rgba(59,42,32,0.55)", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6 },
-  camTitleText: { fontSize: T.small, fontWeight: "900", color: "#fff" },
-  corner: { position: "absolute", width: 28, height: 28, borderColor: "rgba(255,255,255,0.9)" },
-  camHint: { position: "absolute", left: 0, right: 0, textAlign: "center", fontSize: T.tiny + 1, fontWeight: "800", color: "#fff", textShadowColor: "rgba(59,42,32,0.6)", textShadowRadius: 4 },
-  camBar: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 32, paddingTop: 18, backgroundColor: "rgba(59,42,32,0.35)" },
-  camThumb: { width: 52, height: 52, borderRadius: 14, overflow: "hidden", borderWidth: 2, borderColor: "#fff", alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.2)" },
-  camThumbImg: { width: "100%", height: "100%" },
-  shutter: { width: 76, height: 76, borderRadius: 38, borderWidth: 5, borderColor: "#fff", alignItems: "center", justifyContent: "center" },
-  shutterIn: { width: 58, height: 58, borderRadius: 29, backgroundColor: "#fff" },
 
   // お祝い
   modalBack: { flex: 1, backgroundColor: C.scrim, alignItems: "center", justifyContent: "center", padding: 24 },

@@ -17,7 +17,9 @@ import { useGltf } from "./load";
 import { ADULT_SHAPE, growth, type DogModel } from "./models";
 import type { Stage } from "../lib/types";
 import { addFur, type FurOptions } from "./fur";
-import { food, Room } from "./Room";
+import { food, Room, type Deco } from "./Room";
+import { Outdoor, SKY } from "./Outdoor";
+import type { PlaceId } from "../lib/places";
 import { blobShadow, tennisBall } from "./textures";
 import { dressUp } from "./outfit3d";
 import { Platform } from "react-native";
@@ -50,19 +52,25 @@ type Props = {
   onCapture?: (capture: Capture) => void;
   /** 犬が部屋に出てきたら（モデルの読み込みが終わったら）1回呼ぶ */
   onReady?: () => void;
+  /** おでかけ先（なければ部屋） */
+  place?: PlaceId | null;
+  /** おへやに置いたもの */
+  deco?: Deco;
 };
 
-export function DogWorld({ model, ageDays, mood, cmd, onPet, onError, outfit, onCapture, onReady, stage, personality = null, known = [], onEvent }: Props) {
+export function DogWorld({ model, ageDays, mood, cmd, onPet, onError, outfit, onCapture, onReady, stage, personality = null, known = [], onEvent, place = null, deco }: Props) {
   // 読み終わったモデルと、その寸法（差し替え中は前のモデルのまま）
   const loaded = useGltf(model, onError);
   // ふるまいはモデルを差し替えても続く（眠っている間に差し替えるので、起きても同じ場所にいる）
-  const brain = useRef<BrainState>(createBrain(mood, growth(ageDays).size, { stage, personality, known }));
+  const outside = !!place;
+  const brain = useRef<BrainState>(createBrain(outside ? "normal" : mood, growth(ageDays).size, { stage, personality, known, outside }));
   const knownKey = known.join(",");
   useEffect(() => {
-    brain.current = setTraits(brain.current, { stage, personality, known });
+    brain.current = setTraits(brain.current, { stage, personality, known, outside });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, personality, knownKey]);
-  const night = mood === "sleeping" || mood === "sleepy";
+  }, [stage, personality, knownKey, outside]);
+  // おでかけ先はいつも昼の明るさ
+  const night = !outside && (mood === "sleeping" || mood === "sleepy");
   return (
     <Canvas
       shadows={{ type: THREE.VSMShadowMap }}
@@ -75,10 +83,10 @@ export function DogWorld({ model, ageDays, mood, cmd, onPet, onError, outfit, on
       }}
       style={{ flex: 1 }}
     >
-      <color attach="background" args={[night ? "#3B3A58" : "#F4E6D4"]} />
+      <color attach="background" args={[place ? SKY[place].sky : night ? "#3B3A58" : "#F4E6D4"]} />
       <Environment night={night} />
-      <Lights night={night} />
-      <Room night={night} />
+      <Lights night={night} outside={outside} />
+      {place ? <Outdoor place={place} /> : <Room night={night} deco={deco} />}
       {loaded ? <World key={String(loaded.spec.src)} gltf={loaded.gltf} spec={loaded.spec} brain={brain} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} outfit={outfit} onEvent={onEvent} onReady={onReady} /> : null}
       {onCapture ? <Camera onCapture={onCapture} /> : null}
     </Canvas>
@@ -135,17 +143,17 @@ function Environment({ night }: { night: boolean }) {
   return null;
 }
 
-function Lights({ night }: { night: boolean }) {
+function Lights({ night, outside = false }: { night: boolean; outside?: boolean }) {
   return (
     <>
       {/* args を変えると光が作り直され、全部の材質の描き方を作り直すことになる（重い）ので、値だけ変える */}
-      <hemisphereLight color={night ? "#8EA2E0" : "#FFF6EA"} groundColor={night ? "#3A2E28" : "#9C7656"} intensity={night ? 0.75 : 0.9} />
+      <hemisphereLight color={outside ? "#D8ECFF" : night ? "#8EA2E0" : "#FFF6EA"} groundColor={outside ? "#7C8F5A" : night ? "#3A2E28" : "#9C7656"} intensity={outside ? 1.1 : night ? 0.75 : 0.9} />
       {/* 主な光（左上手前から。影を落とす） */}
       <directionalLight
         castShadow
         position={[-1.4, 3.0, 1.8]}
-        intensity={night ? 0.9 : 2.0}
-        color={night ? "#B9C6FF" : "#FFEBD2"}
+        intensity={outside ? 2.6 : night ? 0.9 : 2.0}
+        color={outside ? "#FFF4E0" : night ? "#B9C6FF" : "#FFEBD2"}
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
         shadow-camera-left={-2.3}
@@ -159,7 +167,7 @@ function Lights({ night }: { night: boolean }) {
         shadow-blurSamples={12}
       />
       {/* 窓からの光（夜は電気スタンドのような暖色） */}
-      <pointLight position={[0.9, 1.4, -1.0]} intensity={night ? 0.9 : 1.6} distance={4.5} decay={1.6} color={night ? "#FFC27A" : "#FFFFFF"} />
+      <pointLight position={[0.9, 1.4, -1.0]} intensity={outside ? 0 : night ? 0.9 : 1.6} distance={4.5} decay={1.6} color={night ? "#FFC27A" : "#FFFFFF"} />
       {/* 犬の輪郭を浮かせる弱い逆光 */}
       <directionalLight position={[1.5, 1.6, -2.5]} intensity={night ? 0.25 : 0.6} color="#FFF2DE" />
     </>

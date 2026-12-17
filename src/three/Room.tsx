@@ -26,7 +26,21 @@ function lathe(points: [number, number][], segments = 48) {
   return g;
 }
 
-export function Room({ night }: { night: boolean }) {
+/** ショップで手に入れて置いたもの（src/lib/shop.ts の色をそのまま使う） */
+export type Deco = {
+  bed?: { color: string; accent?: string } | null;
+  rug?: { color: string; accent?: string } | null;
+  toy?: { id: string; color: string; accent?: string } | null;
+};
+
+type RGB = [number, number, number];
+const rgb = (hex: string): RGB => {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => Math.round(a[i] * (1 - t) + b[i] * t)) as RGB;
+
+export function Room({ night, deco = {} }: { night: boolean; deco?: Deco }) {
   const floorTex = useMemo(() => {
     const t = woodFloor().clone();
     t.repeat.set(W / 1.1, D / 1.1);
@@ -64,9 +78,10 @@ export function Room({ night }: { night: boolean }) {
       {/* ラグ */}
       <mesh rotation-x={-Math.PI / 2} position={[0.1, 0.004, 0.25]} receiveShadow>
         <circleGeometry args={[0.9, 64]} />
-        <meshStandardMaterial map={rug()} roughness={1} />
+        <meshStandardMaterial map={deco.rug ? rug(rgb(deco.rug.color), mix(rgb(deco.rug.color), [255, 255, 255], 0.35), rgb(deco.rug.accent ?? deco.rug.color)) : rug()} roughness={1} />
       </mesh>
-      <Bed />
+      <Bed color={deco.bed?.color} inner={deco.bed?.accent} />
+      {deco.toy ? <Toy {...deco.toy} /> : null}
       <Bowl />
       <Plant />
       <Shelf />
@@ -147,7 +162,7 @@ function Picture() {
 }
 
 /** 犬用のふかふかベッド */
-function Bed() {
+function Bed({ color, inner }: { color?: string; inner?: string }) {
   const rim = useMemo(
     () =>
       lathe([
@@ -177,17 +192,17 @@ function Bed() {
     [],
   );
   const rimTex = useMemo(() => {
-    const t = fabric([118, 148, 178], 7).clone();
+    const t = fabric(color ? rgb(color) : [118, 148, 178], 7).clone();
     t.repeat.set(10, 2);
     t.needsUpdate = true;
     return t;
-  }, []);
+  }, [color]);
   const inTex = useMemo(() => {
-    const t = fabric([244, 238, 228], 8).clone();
+    const t = fabric(inner ? rgb(inner) : [244, 238, 228], 8).clone();
     t.repeat.set(4, 4);
     t.needsUpdate = true;
     return t;
-  }, []);
+  }, [inner]);
   return (
     <group position={[ROOM.bed.x, 0, ROOM.bed.z]}>
       <mesh geometry={rim} castShadow receiveShadow>
@@ -195,6 +210,71 @@ function Bed() {
       </mesh>
       <mesh geometry={cushion} receiveShadow>
         <meshStandardMaterial map={inTex} roughness={1} side={THREE.DoubleSide} />
+      </mesh>
+    </group>
+  );
+}
+
+/** 床に置いたおもちゃ（ラグの右手前） */
+function Toy({ id, color, accent = "#FFFFFF" }: { id: string; color: string; accent?: string }) {
+  const at: [number, number, number] = [0.62, 0, 0.62];
+  if (id === "toy-rope") {
+    // 結び目がふたつのロープ
+    return (
+      <group position={at} rotation-y={0.5}>
+        <mesh position={[0, 0.022, 0]} rotation-z={Math.PI / 2} castShadow>
+          <cylinderGeometry args={[0.012, 0.012, 0.2, 12]} />
+          <meshStandardMaterial color={accent} roughness={1} />
+        </mesh>
+        {[-0.11, 0.11].map((x, i) => (
+          <mesh key={x} position={[x, 0.026, 0]} castShadow>
+            <sphereGeometry args={[0.026, 16, 12]} />
+            <meshStandardMaterial color={i ? color : accent} roughness={1} />
+          </mesh>
+        ))}
+        {[-0.05, 0.0, 0.05].map((x) => (
+          <mesh key={x} position={[x, 0.022, 0]} rotation-z={Math.PI / 2} castShadow>
+            <cylinderGeometry args={[0.0135, 0.0135, 0.022, 12]} />
+            <meshStandardMaterial color={color} roughness={1} />
+          </mesh>
+        ))}
+      </group>
+    );
+  }
+  if (id === "toy-duck") {
+    return (
+      <group position={at} rotation-y={-0.6}>
+        <mesh position={[0, 0.045, 0]} scale={[1.25, 0.85, 1]} castShadow>
+          <sphereGeometry args={[0.05, 24, 16]} />
+          <meshStandardMaterial color={color} roughness={0.35} />
+        </mesh>
+        <mesh position={[0.035, 0.1, 0]} castShadow>
+          <sphereGeometry args={[0.032, 20, 14]} />
+          <meshStandardMaterial color={color} roughness={0.35} />
+        </mesh>
+        <mesh position={[0.07, 0.097, 0]} rotation-z={-Math.PI / 2} castShadow>
+          <coneGeometry args={[0.012, 0.03, 12]} />
+          <meshStandardMaterial color={accent} roughness={0.4} />
+        </mesh>
+        {[0.017, -0.017].map((z) => (
+          <mesh key={z} position={[0.055, 0.11, z]}>
+            <sphereGeometry args={[0.005, 8, 6]} />
+            <meshStandardMaterial color="#2A1E16" roughness={0.3} />
+          </mesh>
+        ))}
+      </group>
+    );
+  }
+  // ドーナツのぬいぐるみ
+  return (
+    <group position={at}>
+      <mesh position={[0, 0.03, 0]} rotation-x={-Math.PI / 2} castShadow>
+        <torusGeometry args={[0.06, 0.03, 16, 32]} />
+        <meshStandardMaterial color={color} roughness={1} />
+      </mesh>
+      <mesh position={[0, 0.042, 0]} rotation-x={-Math.PI / 2} scale={[1, 1, 0.55]}>
+        <torusGeometry args={[0.06, 0.026, 16, 32]} />
+        <meshStandardMaterial color={accent} roughness={0.9} />
       </mesh>
     </group>
   );

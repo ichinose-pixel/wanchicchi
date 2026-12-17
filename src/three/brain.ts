@@ -62,7 +62,7 @@ type Task =
   | { kind: "fx"; fx: "wobble" | "tilt"; secs: number };
 
 /** 描画側に知らせる出来事（ボールをくわえる、ごはんを食べ終える など） */
-export type BrainEvent = "pickBall" | "dropBall" | "ateFood" | "bubbles" | "lapDone" | "pickSlipper" | "dropSlipper" | "ignoredCall" | "showOff";
+export type BrainEvent = "pickBall" | "dropBall" | "ateFood" | "bubbles" | "lapDone" | "pickSlipper" | "dropSlipper" | "ignoredCall" | "showOff" | "sniffFind";
 
 export type BrainState = {
   pos: Vec;
@@ -88,9 +88,11 @@ export type BrainState = {
   /** スリッパの場所と、くわえているかどうか */
   slipper: Vec;
   carrying: boolean;
+  /** 家の外（おでかけ先）にいる。ベッド・玄関・スリッパの行動をしない */
+  outside: boolean;
 };
 
-export type Traits = { stage: Stage; personality: Personality | null; known: Trick[] };
+export type Traits = { stage: Stage; personality: Personality | null; known: Trick[]; outside?: boolean };
 
 const WALK = 0.32; // m/s（子犬の大きさのとき）
 const RUN = 0.95;
@@ -113,11 +115,12 @@ export function createBrain(mood: Mood = "normal", size = 1, traits: Partial<Tra
     fx: { wobble: 0, tilt: 0 },
     slipper: { ...ROOM.slipper },
     carrying: false,
+    outside: traits.outside ?? false,
   };
 }
 
 export const setSize = (b: BrainState, size: number): BrainState => (b.size === size ? b : { ...b, size });
-export const setTraits = (b: BrainState, t: Traits): BrainState => ({ ...b, ...t });
+export const setTraits = (b: BrainState, t: Traits): BrainState => ({ ...b, ...t, outside: t.outside ?? false });
 
 /** 段階ごとの歩く速さ（あかちゃんはよちよち） */
 const PACE = [0.7, 1, 1.12, 1];
@@ -336,6 +339,10 @@ function whim(s: BrainState, rand: () => number): BrainState {
   const r = rand();
   const wanderTo = (): Vec => pushOut(clampToRoom({ x: (rand() * 2 - 1) * 1.3, z: rand() * 1.7 - 1.0 }, s.size), s.size);
   let queue: Task[];
+  if (s.outside) {
+    // おでかけ先では、眠ったり玄関で待ったりしない
+    return { ...s, queue: pickWeighted(outsideChoices(s, rand, wanderTo), rand), nextWhim: s.t + 2 + rand() * 4 };
+  }
   switch (s.mood) {
     case "sleeping":
       queue = s.clip === "sleep" ? [] : [go(ROOM.bed), rest("sleep", 1e9, { x: 0, z: 1 })];
@@ -396,6 +403,20 @@ function choices(s: BrainState, rand: () => number, wanderTo: () => Vec): Choice
       ]);
     }
   }
+  return list;
+}
+
+/** おでかけ先の気まぐれ：においをかぐ（ときどき何か見つける）、走りまわる、ふり返る */
+function outsideChoices(s: BrainState, rand: () => number, wanderTo: () => Vec): Choice[] {
+  const st = s.stage;
+  const zoom = () => [go(wanderTo(), true), go(wanderTo(), true), rest("bow", 0.8, CAMERA), rest("wag", 1.2, CAMERA)];
+  const list: Choice[] = [
+    [0.5, () => [go(wanderTo()), rest("eat", 2.2), ...(rand() < 0.6 ? [event("sniffFind"), rest("wag", 1.4, CAMERA)] : [rest("idle", 1)])]],
+    [0.3, () => [go(wanderTo(), rand() < 0.3), rest("idle", 1.5 + rand() * 2)]],
+    [st >= 2 ? 0.35 : 0.15, zoom],
+    [0.12, () => [rest("sit", 2.5, CAMERA), rest("wag", 1.2, CAMERA)]],
+  ];
+  if (st <= 1) list.push([0.12, () => [fx("tilt", 1.2), rest("sit", 1.4, CAMERA)]]);
   return list;
 }
 
