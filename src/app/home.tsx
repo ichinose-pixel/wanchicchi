@@ -165,7 +165,7 @@ export default function Home() {
         {show3d && model ? (
           <View style={s.stage3d}>
             <Safe3D onError={fail3d}>
-              <DogWorld model={model} stage={pet.stage} mood={mood} cmd={worldCmd} onPet={() => run("pet")} onError={fail3d} />
+              <DogWorld model={model} ageDays={ageDays(pet)} mood={mood} cmd={worldCmd} onPet={() => run("pet")} onError={fail3d} />
             </Safe3D>
             {say ? (
               <View style={s.bubble} pointerEvents="none">

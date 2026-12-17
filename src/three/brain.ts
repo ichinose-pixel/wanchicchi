@@ -20,6 +20,13 @@ export const ROOM = {
   bowl: { x: 1.05, z: 0.35 },
   bed: { x: -1.05, z: -0.6 },
   door: { x: -1.4, z: 0.5 },
+  /** よけて通る物（中心と半径）。ベッドは寝に行くときだけ入る */
+  obstacles: [
+    { x: 1.05, z: 0.35, r: 0.13 }, // ごはん皿
+    { x: -1.05, z: -0.6, r: 0.42 }, // ベッド
+    { x: 1.75, z: -1.1, r: 0.22 }, // 観葉植物
+    { x: -1.75, z: -1.15, r: 0.3 }, // 小さな棚
+  ],
 };
 
 export type Command =
@@ -51,15 +58,17 @@ export type BrainState = {
   /** 気まぐれ行動を次に決める時刻（秒） */
   nextWhim: number;
   mood: Mood;
-  /** なでられ中など、外から決めた動きを優先する時間 */
+  /** 経過時間（秒） */
   t: number;
+  /** 体の大きさ（子犬のモデルを 1 とした倍率）。壁や物との距離、歩く速さに使う */
+  size: number;
 };
 
 const WALK = 0.32; // m/s（子犬の大きさのとき）
 const RUN = 0.95;
 const TURN = 4.0; // rad/s
 
-export function createBrain(mood: Mood = "normal"): BrainState {
+export function createBrain(mood: Mood = "normal", size = 1): BrainState {
   const sleeping = mood === "sleeping";
   return {
     pos: sleeping ? { ...ROOM.bed } : { x: 0, z: 0.1 },
@@ -69,18 +78,70 @@ export function createBrain(mood: Mood = "normal"): BrainState {
     nextWhim: 1.5,
     mood,
     t: 0,
+    size,
   };
 }
+
+export const setSize = (b: BrainState, size: number): BrainState => (b.size === size ? b : { ...b, size });
 
 const rest = (clip: Clip, secs: number, face?: Vec): Task => ({ kind: "rest", clip, secs, face });
 const go = (to: Vec, run = false, then: Task[] = []): Task => ({ kind: "go", to, run, then });
 const event = (name: BrainEvent): Task => ({ kind: "event", name });
 const CAMERA: Vec = { x: 0, z: 5 };
 
-export const clampToRoom = (p: Vec): Vec => ({
-  x: Math.min(ROOM.maxX, Math.max(ROOM.minX, p.x)),
-  z: Math.min(ROOM.maxZ, Math.max(ROOM.minZ, p.z)),
-});
+/** 体の半分ほど（鼻先からおしりまで 0.42m × 大きさ の半分）を壁から離す */
+export const clampToRoom = (p: Vec, size = 1): Vec => {
+  const m = Math.max(0, 0.21 * size - 0.12);
+  return {
+    x: Math.min(ROOM.maxX - m, Math.max(ROOM.minX + m, p.x)),
+    z: Math.min(ROOM.maxZ, Math.max(ROOM.minZ + m, p.z)),
+  };
+};
+
+/** 物の中に入っていたら外へ押し出す（行き先がその物の中なら、そのまま） */
+export function pushOut(p: Vec, size: number, to?: Vec): Vec {
+  let q = p;
+  for (const o of ROOM.obstacles) {
+    if (to && dist(to, o) < o.r) continue;
+    const r = o.r + 0.1 * size;
+    const d = dist(q, o);
+    if (d < r) {
+      const k = d > 1e-6 ? r / d : 1;
+      q = d > 1e-6 ? { x: o.x + (q.x - o.x) * k, z: o.z + (q.z - o.z) * k } : { x: o.x, z: o.z + r };
+    }
+  }
+  return q;
+}
+
+/** まっすぐ行くと物にぶつかるなら、物の横をまわる中継点を返す */
+function detour(from: Vec, to: Vec, size: number): Vec {
+  for (const o of ROOM.obstacles) {
+    if (dist(to, o) < o.r + 0.05) continue;
+    const r = o.r + 0.14 * size;
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-6) continue;
+    const t = ((o.x - from.x) * dx + (o.z - from.z) * dz) / (len * len);
+    if (t <= 0 || t >= 1) continue;
+    const cx = from.x + dx * t;
+    const cz = from.z + dz * t;
+    const off = Math.hypot(cx - o.x, cz - o.z);
+    if (off >= r) continue;
+    // 物の中心から見て、進路がずれている側へよける
+    let nx = cx - o.x;
+    let nz = cz - o.z;
+    if (off < 1e-6) {
+      nx = -dz / len;
+      nz = dx / len;
+    } else {
+      nx /= off;
+      nz /= off;
+    }
+    return { x: o.x + nx * (r + 0.05), z: o.z + nz * (r + 0.05) };
+  }
+  return to;
+}
 
 /** お世話や呼びかけを受けて、やることを差し替える */
 export function command(b: BrainState, c: Command): BrainState {
@@ -88,20 +149,20 @@ export function command(b: BrainState, c: Command): BrainState {
   let queue: Task[];
   switch (c.type) {
     case "call":
-      queue = [go(clampToRoom(c.at), dist(b.pos, c.at) > 0.8), rest("sit", 2.5, CAMERA), rest("wag", 1.5, CAMERA)];
+      queue = [go(pushOut(clampToRoom(c.at, b.size), b.size), dist(b.pos, c.at) > 0.8), rest("sit", 2.5, CAMERA), rest("wag", 1.5, CAMERA)];
       break;
     case "pet":
       // 眠っていたら起きる。起きていたら顔を上げてしっぽを振る
       queue = asleep ? [rest("idle", 1.2, CAMERA), rest("wag", 2.5, CAMERA)] : [rest("wag", 2.8, CAMERA)];
       break;
     case "feed":
-      queue = [go(near(ROOM.bowl, b.pos, 0.22), true), rest("eat", 4.5, ROOM.bowl), event("ateFood"), rest("wag", 1.5, CAMERA)];
+      queue = [go(near(ROOM.bowl, b.pos, 0.05 + 0.21 * b.size), true), rest("eat", 4.5, ROOM.bowl), event("ateFood"), rest("wag", 1.5, CAMERA)];
       break;
     case "treat":
       queue = [go(ROOM.front, true), rest("sit", 1.2, CAMERA), rest("eat", 1.2, CAMERA), rest("wag", 2, CAMERA)];
       break;
     case "play": {
-      const ball = clampToRoom(c.ball);
+      const ball = clampToRoom(c.ball, b.size);
       queue = [go(ball, true), event("pickBall"), go(ROOM.front, true), event("dropBall"), rest("wag", 2.2, CAMERA)];
       break;
     }
@@ -109,7 +170,7 @@ export function command(b: BrainState, c: Command): BrainState {
       // 部屋の中をうれしそうに一周してから戻ってくる（外の散歩は写真と日記で表現）
       queue = [
         go({ x: 1.1, z: -0.6 }, true),
-        go({ x: -1.1, z: -0.7 }, true),
+        go({ x: -0.3, z: -0.95 }, true),
         go(ROOM.door, true),
         rest("wag", 1.2, CAMERA),
         event("lapDone"),
@@ -169,8 +230,9 @@ export function step(b: BrainState, dt: number, rand: () => number = Math.random
     return { b: { ...s, yaw, clip: task.clip, queue }, events };
   }
 
-  // go：目的地の方を向いて進む。向きが大きくずれている間は、その場で向きを変える
-  const want = angleTo(s.pos, task.to);
+  // go：目的地の方を向いて進む（物はよける）。向きが大きくずれている間は、その場で向きを変える
+  const aim = detour(s.pos, task.to, s.size);
+  const want = angleTo(s.pos, aim);
   const yaw = turnToward(s.yaw, want, TURN * dt * (task.run ? 1.5 : 1));
   const d = dist(s.pos, task.to);
   const arrive = task.run ? 0.06 : 0.04;
@@ -180,16 +242,18 @@ export function step(b: BrainState, dt: number, rand: () => number = Math.random
     return { b: { ...s, yaw, queue, clip: task.run ? "run" : "walk" }, events };
   }
   const misaligned = Math.abs(wrap(want - yaw)) > 1.2;
-  const speed = (task.run ? RUN : WALK) * (misaligned ? 0.25 : 1);
+  // 大きくなると歩幅が広がって速くなる
+  const speed = (task.run ? RUN : WALK) * Math.sqrt(s.size) * (misaligned ? 0.25 : 1);
   const moveBy = Math.min(d, speed * dt);
-  const pos = clampToRoom({ x: s.pos.x + Math.sin(yaw) * moveBy, z: s.pos.z + Math.cos(yaw) * moveBy });
+  const moved = { x: s.pos.x + Math.sin(yaw) * moveBy, z: s.pos.z + Math.cos(yaw) * moveBy };
+  const pos = pushOut(clampToRoom(moved, s.size), s.size, task.to);
   return { b: { ...s, pos, yaw, clip: task.run ? "run" : "walk" }, events };
 }
 
 /** 何も頼まれていないときの、その子らしい気まぐれ */
 function whim(s: BrainState, rand: () => number): BrainState {
   const r = rand();
-  const wanderTo = (): Vec => clampToRoom({ x: (rand() * 2 - 1) * 1.3, z: rand() * 1.7 - 1.0 });
+  const wanderTo = (): Vec => pushOut(clampToRoom({ x: (rand() * 2 - 1) * 1.3, z: rand() * 1.7 - 1.0 }, s.size), s.size);
   let queue: Task[];
   switch (s.mood) {
     case "sleeping":

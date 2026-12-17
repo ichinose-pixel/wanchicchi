@@ -3,284 +3,166 @@
  * - 犬をタップ → なでる（onPet）
  * - 床をタップ → そこへ呼ぶ
  * - お世話（command）→ ごはん皿へ走る、ボールを取ってくる、泡だらけになってぶるぶる…
+ * - 日齢に合わせて、大きさと体つき（頭・足・胴の比率）が少しずつ変わる
  */
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Asset } from "expo-asset";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Platform } from "react-native";
 import * as THREE from "three";
-import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
-import type { Mood, Stage } from "../lib/types";
-import { command, createBrain, ROOM, setMood, step, type BrainEvent, type BrainState, type Clip, type Command, type Vec } from "./brain";
-import { STAGE_SCALE } from "./models";
+import type { Mood } from "../lib/types";
+import { command, createBrain, dist, ROOM, setMood, setSize, step, type BrainEvent, type BrainState, type Clip, type Command, type Vec } from "./brain";
+import { useGltf } from "./load";
+import { ADULT_SHAPE, growth } from "./models";
+import { food, Room } from "./Room";
+import { blobShadow, tennisBall } from "./textures";
 
 export type WorldCommand = { n: number; c: Command };
 
 type Props = {
   model: number;
-  stage: Stage;
+  /** うちに来てからの日齢（成長に使う） */
+  ageDays: number;
   mood: Mood;
   /** 外から頼むこと。n が変わるたびに 1回実行する */
   cmd: WorldCommand | null;
   onPet: () => void;
-  onReady?: () => void;
   onError?: (e: unknown) => void;
 };
 
-export function DogWorld({ model, stage, mood, cmd, onPet, onReady, onError }: Props) {
+export function DogWorld({ model, ageDays, mood, cmd, onPet, onError }: Props) {
   const gltf = useGltf(model, onError);
   const night = mood === "sleeping" || mood === "sleepy";
   return (
     <Canvas
-      shadows
+      shadows={{ type: THREE.VSMShadowMap }}
       dpr={[1, 2]}
-      camera={{ position: [0, 0.8, 1.7], fov: 45, near: 0.05, far: 30 }}
+      camera={{ position: [0, 0.8, 1.7], fov: 42, near: 0.05, far: 30 }}
       gl={{ antialias: true }}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping;
-        gl.toneMappingExposure = 1.05;
+        gl.toneMappingExposure = 1.0;
       }}
       style={{ flex: 1 }}
     >
       <color attach="background" args={[night ? "#3B3A58" : "#F4E6D4"]} />
+      <Environment night={night} />
       <Lights night={night} />
       <Room night={night} />
-      {gltf ? <World gltf={gltf} stage={stage} mood={mood} cmd={cmd} onPet={onPet} onReady={onReady} /> : null}
+      {gltf ? <World gltf={gltf} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} /> : null}
     </Canvas>
   );
 }
 
-/** GLB を読み込む（アプリ内のアセットを端末に用意してから読む） */
-function useGltf(model: number, onError?: (e: unknown) => void) {
-  const [gltf, setGltf] = useState<GLTF | null>(null);
+/** 部屋の照り返し（金属の皿や毛のつやに映り込む、やわらかい光） */
+function Environment({ night }: { night: boolean }) {
+  const { gl, scene } = useThree();
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      const asset = Asset.fromModule(model);
-      await asset.downloadAsync();
-      const uri = asset.localUri ?? asset.uri;
-      const g = await loadGltf(uri);
-      if (alive) setGltf(g);
-    })().catch((e) => alive && onError?.(e));
+    let env: THREE.Texture | null = null;
+    try {
+      const pmrem = new THREE.PMREMGenerator(gl);
+      env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+      scene.environment = env;
+    } catch {
+      // 古い端末などで作れなければ、ライトだけで描く
+    }
     return () => {
-      alive = false;
+      scene.environment = null;
+      env?.dispose();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model]);
-  return gltf;
-}
-
-/**
- * GLB はそのまま読む。glTF の JSON（バッファを base64 で埋め込んだもの）は、
- * data: URI を通信で読めない環境（ブラウザ版の置き場所など）があるので、手元で GLB に組み直してから読む。
- */
-async function loadGltf(uri: string): Promise<GLTF> {
-  const loader = new GLTFLoader();
-  if (Platform.OS === "web") {
-    // テクスチャは <img> で読む（blob: への通信を禁じている環境でも読めるように）
-    loader.register((parser) => {
-      (parser as unknown as { textureLoader: THREE.Loader }).textureLoader = new THREE.TextureLoader(parser.options.manager);
-      return { name: "wanchicchi_img_textures" };
-    });
-  }
-  if (!/\.json(\?|#|$)/.test(uri)) return loader.loadAsync(uri);
-  const res = await fetch(uri);
-  if (!res.ok) throw new Error(`model ${res.status}`);
-  return loader.parseAsync(jsonToGlb(await res.json()), "");
-}
-
-function jsonToGlb(json: { buffers: { uri?: string; byteLength: number }[] }): ArrayBuffer {
-  const uri = json.buffers[0].uri ?? "";
-  const b64 = uri.slice(uri.indexOf(",") + 1);
-  const raw = atob(b64);
-  const bin = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i);
-  json.buffers = [{ byteLength: bin.length }];
-  const pad = (n: number) => (n + 3) & ~3;
-  const text = new TextEncoder().encode(JSON.stringify(json));
-  const jsonLen = pad(text.length);
-  const binLen = pad(bin.length);
-  const out = new ArrayBuffer(12 + 8 + jsonLen + 8 + binLen);
-  const v = new DataView(out);
-  const u8 = new Uint8Array(out);
-  v.setUint32(0, 0x46546c67, true); // "glTF"
-  v.setUint32(4, 2, true);
-  v.setUint32(8, out.byteLength, true);
-  v.setUint32(12, jsonLen, true);
-  v.setUint32(16, 0x4e4f534a, true); // JSON
-  u8.set(text, 20);
-  u8.fill(0x20, 20 + text.length, 20 + jsonLen);
-  const b = 20 + jsonLen;
-  v.setUint32(b, binLen, true);
-  v.setUint32(b + 4, 0x004e4942, true); // BIN
-  u8.set(bin, b + 8);
-  return out;
+  }, [gl, scene]);
+  useEffect(() => {
+    scene.environmentIntensity = night ? 0.18 : 0.45;
+  }, [night, scene]);
+  return null;
 }
 
 function Lights({ night }: { night: boolean }) {
   return (
     <>
-      <hemisphereLight args={[night ? "#8EA2E0" : "#FFF4E6", night ? "#3A2E28" : "#A07A5A", night ? 1.0 : 1.1]} />
+      <hemisphereLight args={[night ? "#8EA2E0" : "#FFF6EA", night ? "#3A2E28" : "#9C7656", night ? 0.75 : 0.9]} />
+      {/* 主な光（左上手前から。影を落とす） */}
       <directionalLight
         castShadow
-        position={[-1.6, 3.2, 1.6]}
-        intensity={night ? 1.3 : 2.2}
-        color={night ? "#B9C6FF" : "#FFE8CC"}
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
-        shadow-camera-left={-2.2}
-        shadow-camera-right={2.2}
-        shadow-camera-top={2.2}
-        shadow-camera-bottom={-2.2}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.02}
+        position={[-1.4, 3.0, 1.8]}
+        intensity={night ? 0.9 : 2.0}
+        color={night ? "#B9C6FF" : "#FFEBD2"}
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+        shadow-camera-left={-2.3}
+        shadow-camera-right={2.3}
+        shadow-camera-top={2.3}
+        shadow-camera-bottom={-2.3}
+        shadow-camera-near={0.5}
+        shadow-camera-far={8}
+        shadow-bias={-0.0006}
+        shadow-radius={5}
+        shadow-blurSamples={12}
       />
-      {/* 窓からの光 */}
-      <pointLight position={[0.9, 1.3, -1.2]} intensity={night ? 0.6 : 1.4} distance={4} color={night ? "#FFC27A" : "#FFFFFF"} />
+      {/* 窓からの光（夜は電気スタンドのような暖色） */}
+      <pointLight position={[0.9, 1.4, -1.0]} intensity={night ? 0.9 : 1.6} distance={4.5} decay={1.6} color={night ? "#FFC27A" : "#FFFFFF"} />
+      {/* 犬の輪郭を浮かせる弱い逆光 */}
+      <directionalLight position={[1.5, 1.6, -2.5]} intensity={night ? 0.25 : 0.6} color="#FFF2DE" />
     </>
   );
 }
 
-/** 部屋（床・壁・窓・ラグ・ベッド・ごはん皿） */
-function Room({ night }: { night: boolean }) {
-  const wall = night ? "#8C84A8" : "#F6E7D2";
-  return (
-    <group>
-      {/* 床（フローリング） */}
-      <mesh rotation-x={-Math.PI / 2} receiveShadow name="floor">
-        <planeGeometry args={[4.4, 3.4]} />
-        <meshStandardMaterial color={night ? "#6B5040" : "#C89466"} roughness={0.75} />
-      </mesh>
-      {Array.from({ length: 10 }, (_, i) => (
-        <mesh key={i} rotation-x={-Math.PI / 2} position={[-2.2 + i * 0.44, 0.0005, 0]}>
-          <planeGeometry args={[0.006, 3.4]} />
-          <meshBasicMaterial color="#000" transparent opacity={0.08} />
-        </mesh>
-      ))}
-      {/* 奥の壁と左の壁 */}
-      <mesh position={[0, 1.2, -1.4]} receiveShadow>
-        <planeGeometry args={[4.4, 2.4]} />
-        <meshStandardMaterial color={wall} roughness={0.95} />
-      </mesh>
-      <mesh position={[-2.0, 1.2, 0]} rotation-y={Math.PI / 2} receiveShadow>
-        <planeGeometry args={[3.4, 2.4]} />
-        <meshStandardMaterial color={wall} roughness={0.95} />
-      </mesh>
-      {/* 幅木 */}
-      <mesh position={[0, 0.04, -1.39]}>
-        <boxGeometry args={[4.4, 0.08, 0.02]} />
-        <meshStandardMaterial color="#FFFFFF" />
-      </mesh>
-      {/* 窓 */}
-      <group position={[0.9, 1.25, -1.385]}>
-        <mesh>
-          <planeGeometry args={[1.0, 0.8]} />
-          <meshBasicMaterial color={night ? "#2E3A70" : "#BFE3FF"} toneMapped={false} />
-        </mesh>
-        {[-0.5, 0, 0.5].map((x) => (
-          <mesh key={`v${x}`} position={[x, 0, 0.01]}>
-            <boxGeometry args={[0.05, 0.85, 0.03]} />
-            <meshStandardMaterial color="#FFFFFF" />
-          </mesh>
-        ))}
-        {[-0.4, 0, 0.4].map((y) => (
-          <mesh key={`h${y}`} position={[0, y, 0.01]}>
-            <boxGeometry args={[1.05, 0.05, 0.03]} />
-            <meshStandardMaterial color="#FFFFFF" />
-          </mesh>
-        ))}
-        {night ? (
-          <mesh position={[0.25, 0.2, 0.005]}>
-            <circleGeometry args={[0.07, 24]} />
-            <meshBasicMaterial color="#FFF3C4" toneMapped={false} />
-          </mesh>
-        ) : null}
-      </group>
-      {/* ラグ */}
-      <mesh rotation-x={-Math.PI / 2} position={[0.1, 0.004, 0.25]} receiveShadow>
-        <circleGeometry args={[0.85, 48]} />
-        <meshStandardMaterial color={night ? "#8A5A5A" : "#F2B8A2"} roughness={1} />
-      </mesh>
-      {/* ベッド */}
-      <group position={[ROOM.bed.x, 0, ROOM.bed.z]}>
-        <mesh position={[0, 0.06, 0]} rotation-x={-Math.PI / 2} castShadow receiveShadow>
-          <torusGeometry args={[0.36, 0.08, 16, 40]} />
-          <meshStandardMaterial color="#8DA9C4" roughness={0.9} />
-        </mesh>
-        <mesh position={[0, 0.03, 0]} receiveShadow>
-          <cylinderGeometry args={[0.34, 0.34, 0.06, 40]} />
-          <meshStandardMaterial color="#F4F1EA" roughness={1} />
-        </mesh>
-      </group>
-      <Bowl />
-      {/* 観葉植物 */}
-      <group position={[1.75, 0, -1.1]}>
-        <mesh position={[0, 0.14, 0]} castShadow>
-          <cylinderGeometry args={[0.13, 0.1, 0.28, 24]} />
-          <meshStandardMaterial color="#E8DCC8" roughness={0.8} />
-        </mesh>
-        {Array.from({ length: 7 }, (_, i) => (
-          <mesh key={i} position={[Math.cos(i * 0.9) * 0.08, 0.42 + (i % 3) * 0.08, Math.sin(i * 0.9) * 0.08]} castShadow>
-            <sphereGeometry args={[0.13 - (i % 3) * 0.02, 14, 10]} />
-            <meshStandardMaterial color={i % 2 ? "#4F8A55" : "#3E7347"} roughness={0.8} />
-          </mesh>
-        ))}
-      </group>
-    </group>
-  );
-}
+const CLIP_FADE = 0.3;
+/** 頭がカメラの方を見る動き */
+const LOOKING: Clip[] = ["idle", "sit", "wag", "lie"];
+/** 足の長さを変えたぶん体を持ち上げる骨（足先） */
+const PAWS = ["handL", "handR", "footL", "footR"];
 
-const foodVisible = { current: false };
+type Bones = Record<"head" | "neck" | "spine" | "chest" | "forearmL" | "forearmR" | "handL" | "handR" | "shinL" | "shinR" | "footL" | "footR", THREE.Bone | undefined>;
 
-function Bowl() {
-  const food = useRef<THREE.Mesh>(null);
-  useFrame(() => {
-    if (food.current) food.current.visible = foodVisible.current;
-  });
-  return (
-    <group position={[ROOM.bowl.x, 0, ROOM.bowl.z]}>
-      <mesh position={[0, 0.035, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.11, 0.085, 0.07, 32, 1, true]} />
-        <meshStandardMaterial color="#E4574A" roughness={0.4} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh position={[0, 0.004, 0]} rotation-x={-Math.PI / 2}>
-        <circleGeometry args={[0.086, 32]} />
-        <meshStandardMaterial color="#C9473B" />
-      </mesh>
-      <mesh ref={food} position={[0, 0.05, 0]}>
-        <sphereGeometry args={[0.085, 20, 8, 0, Math.PI * 2, 0, Math.PI / 4]} />
-        <meshStandardMaterial color="#9A5B2E" roughness={0.9} />
-      </mesh>
-    </group>
-  );
-}
-
-const CLIP_FADE = 0.28;
-
-function World({ gltf, stage, mood, cmd, onPet, onReady }: { gltf: GLTF; stage: Stage; mood: Mood; cmd: WorldCommand | null; onPet: () => void; onReady?: () => void }) {
+function World({ gltf, ageDays, mood, cmd, onPet }: { gltf: GLTF; ageDays: number; mood: Mood; cmd: WorldCommand | null; onPet: () => void }) {
   const dog = useRef<THREE.Group>(null);
+  const body = useRef<THREE.Group>(null);
   const ball = useRef<THREE.Mesh>(null);
-  const brain = useRef<BrainState>(createBrain(mood));
-  const scale = STAGE_SCALE[stage];
+  const shadow = useRef<THREE.Mesh>(null);
+  const { size, adult } = growth(ageDays);
+  const brain = useRef<BrainState>(createBrain(mood, size));
   const { camera } = useThree();
 
   const model = useMemo(() => {
     const m = SkeletonUtils.clone(gltf.scene) as THREE.Object3D;
     m.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (mesh.isMesh) {
-        mesh.castShadow = true;
-        mesh.frustumCulled = false;
-        const mat = mesh.material as THREE.MeshStandardMaterial;
-        if (mat && "roughness" in mat) {
-          mat.roughness = Math.max(mat.roughness, 0.85);
-          mat.metalness = 0;
-        }
-      }
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      // 毛のやわらかい光り方（シーン）を加える
+      const src = mesh.material as THREE.MeshStandardMaterial;
+      mesh.material = new THREE.MeshPhysicalMaterial({
+        map: src.map,
+        normalMap: src.normalMap,
+        normalScale: new THREE.Vector2(1.2, 1.2),
+        roughness: 0.92,
+        metalness: 0,
+        sheen: 0.7,
+        sheenRoughness: 0.55,
+        sheenColor: new THREE.Color("#FFD9B0"),
+        envMapIntensity: 0.7,
+      });
     });
     return m;
   }, [gltf]);
+  const bones = useMemo(() => {
+    const out: Partial<Bones> = {};
+    model.traverse((o) => {
+      if ((o as THREE.Bone).isBone && o.name in emptyBones) out[o.name as keyof Bones] = o as THREE.Bone;
+    });
+    return out as Bones;
+  }, [model]);
+  const rest = useMemo(() => {
+    // 子犬の体つきのときの、関節の位置（成長で伸ばす元）
+    const r: Partial<Record<keyof Bones, number>> = {};
+    (Object.keys(bones) as (keyof Bones)[]).forEach((k) => (r[k] = bones[k]?.position.y));
+    return r;
+  }, [bones]);
   const mixer = useMemo(() => new THREE.AnimationMixer(model), [model]);
   const actions = useMemo(() => {
     const out: Partial<Record<Clip, THREE.AnimationAction>> = {};
@@ -290,36 +172,38 @@ function World({ gltf, stage, mood, cmd, onPet, onReady }: { gltf: GLTF; stage: 
   const playing = useRef<Clip | null>(null);
 
   // ボール（床にある / くわえている / 飛んでいる）
-  const ballState = useRef<{ mode: "floor" | "mouth" | "fly"; at: Vec; from?: THREE.Vector3; t?: number }>({ mode: "floor", at: { x: 0.9, z: -0.8 } });
-  // 泡
-  const [bubbles, setBubbles] = useState<number>(0);
-
-  useEffect(() => onReady?.(), [onReady]);
+  const ballState = useRef<{ mode: "floor" | "mouth" | "fly"; at: Vec; from?: THREE.Vector3; t?: number }>({ mode: "floor", at: { x: 0.7, z: -0.85 } });
+  const [bubbles, setBubbles] = useState(0);
+  const look = useRef({ target: new THREE.Vector3(0, 0.2, 0), amount: 0, lift: 0 });
 
   useEffect(() => {
     brain.current = setMood(brain.current, mood);
   }, [mood]);
+  useEffect(() => {
+    brain.current = setSize(brain.current, size);
+  }, [size]);
 
   useEffect(() => {
     if (!cmd) return;
     const c = cmd.c;
-    if (c.type === "feed") foodVisible.current = true;
-    if (c.type === "play") ballState.current = { mode: "fly", at: c.ball, from: new THREE.Vector3(0, 1.0, 2.0), t: 0 };
+    if (c.type === "feed") food.amount = 1;
+    if (c.type === "play") ballState.current = { mode: "fly", at: c.ball, from: new THREE.Vector3(camera.position.x, 0.9, camera.position.z - 0.3), t: 0 };
     brain.current = command(brain.current, c);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cmd?.n]);
 
   const handle = (e: BrainEvent) => {
-    if (e === "ateFood") foodVisible.current = false;
+    if (e === "ateFood") food.amount = 0;
     if (e === "pickBall") ballState.current = { mode: "mouth", at: brain.current.pos };
     if (e === "dropBall") {
       const b = brain.current;
-      ballState.current = { mode: "floor", at: { x: b.pos.x + Math.sin(b.yaw) * 0.25 * scale, z: b.pos.z + Math.cos(b.yaw) * 0.25 * scale } };
+      ballState.current = { mode: "floor", at: { x: b.pos.x + Math.sin(b.yaw) * 0.3 * size, z: b.pos.z + Math.cos(b.yaw) * 0.3 * size } };
     }
     if (e === "bubbles") setBubbles((n) => n + 1);
   };
 
-  const look = useRef(new THREE.Vector3(0, 0.2, 0));
+  const tmp = useMemo(() => ({ v: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0) }), []);
+
   useFrame((_, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1);
     const r = step(brain.current, dt);
@@ -337,39 +221,82 @@ function World({ gltf, stage, mood, cmd, onPet, onReady }: { gltf: GLTF; stage: 
       }
       playing.current = b.clip;
     }
-    // 大きくなると歩幅が広がるので、足の動きを少しゆっくりにする
-    mixer.update(dt / Math.sqrt(scale));
+    // 食べている間、皿の中身が少しずつ減る
+    if (b.clip === "eat" && food.amount > 0 && dist(b.pos, ROOM.bowl) < 0.6) food.amount = Math.max(0.08, food.amount - dt / 4.5);
 
-    if (dog.current) {
-      dog.current.position.set(b.pos.x, 0, b.pos.z);
+    // 大きくなると歩幅が広がるので、足の動きを少しゆっくりにする
+    mixer.update(dt / Math.sqrt(size));
+    model.updateMatrixWorld(true);
+    const before = lowestPaw(bones, tmp.v);
+
+    // 体つき：頭は小さく、首・胴・足は長く（成長に合わせて）
+    const lerp = (a: number) => 1 + (a - 1) * adult;
+    bones.head?.scale.setScalar(lerp(ADULT_SHAPE.head));
+    setLen(bones.head, rest.head, lerp(ADULT_SHAPE.neck));
+    setLen(bones.chest, rest.chest, lerp(ADULT_SHAPE.body));
+    for (const k of ["forearmL", "forearmR", "handL", "handR", "shinL", "shinR", "footL", "footR"] as const) setLen(bones[k], rest[k], lerp(ADULT_SHAPE.leg));
+
+    // 見ている方へ頭を向ける（カメラ＝飼い主の方）
+    const toCam = Math.atan2(camera.position.x - b.pos.x, camera.position.z - b.pos.z);
+    const off = Math.atan2(Math.sin(toCam - b.yaw), Math.cos(toCam - b.yaw));
+    const want = LOOKING.includes(b.clip) && Math.abs(off) < 1.9 ? 1 : 0;
+    const L = look.current;
+    L.amount += (want - L.amount) * Math.min(1, dt * 3);
+    const turn = THREE.MathUtils.clamp(off, -0.9, 0.9) * L.amount;
+    rotateWorld(bones.neck, tmp.up, turn * 0.45, tmp);
+    rotateWorld(bones.head, tmp.up, turn * 0.55, tmp);
+
+    // 足を伸ばしたぶん、床にめり込まないよう持ち上げる
+    model.updateMatrixWorld(true);
+    const after = lowestPaw(bones, tmp.v);
+    const lift = Math.max(0, before - after) / size;
+    L.lift += (lift - L.lift) * Math.min(1, dt * 10);
+
+    // ベッドの上ではクッションの厚みぶん高い
+    const onBed = Math.max(0, 1 - Math.max(0, dist(b.pos, ROOM.bed) - 0.18) / 0.15);
+    const floorY = 0.05 * onBed;
+
+    if (dog.current && body.current) {
+      dog.current.position.set(b.pos.x, floorY, b.pos.z);
       dog.current.rotation.y = b.yaw;
+      body.current.position.y = L.lift * size;
+    }
+    if (shadow.current) {
+      const s = b.clip === "lie" || b.clip === "sleep" ? 1.15 : 1;
+      shadow.current.scale.set(0.34 * size * s, 0.62 * size * s, 1);
     }
 
     // ボール
     const bs = ballState.current;
     if (ball.current) {
-      if (bs.mode === "mouth") {
-        ball.current.position.set(b.pos.x + Math.sin(b.yaw) * 0.2 * scale, 0.17 * scale, b.pos.z + Math.cos(b.yaw) * 0.2 * scale);
+      if (bs.mode === "mouth" && bones.head) {
+        // 頭の骨の先（鼻先の少し下）に置く
+        bones.head.getWorldPosition(tmp.v);
+        bones.head.getWorldQuaternion(tmp.q);
+        const fwd = new THREE.Vector3(0, 1, 0).applyQuaternion(tmp.q).multiplyScalar(0.085 * size);
+        ball.current.position.copy(tmp.v).add(fwd).add(new THREE.Vector3(0, -0.035 * size, 0));
       } else if (bs.mode === "fly" && bs.from) {
-        bs.t = (bs.t ?? 0) + dt / 0.7;
+        bs.t = (bs.t ?? 0) + dt / 0.8;
         const k = Math.min(1, bs.t);
         const x = THREE.MathUtils.lerp(bs.from.x, bs.at.x, k);
         const z = THREE.MathUtils.lerp(bs.from.z, bs.at.z, k);
-        const y = THREE.MathUtils.lerp(bs.from.y, 0.045, k) + Math.sin(k * Math.PI) * 0.5;
+        // 放物線で飛んで、床で2回はねる
+        const y = k < 0.7 ? THREE.MathUtils.lerp(bs.from.y, BALL_R, k / 0.7) + Math.sin((k / 0.7) * Math.PI) * 0.45 : BALL_R + Math.abs(Math.sin(((k - 0.7) / 0.3) * Math.PI * 2)) * 0.08 * (1 - k);
         ball.current.position.set(x, y, z);
+        ball.current.rotation.x += dt * 9;
         if (k >= 1) ballState.current = { mode: "floor", at: bs.at };
       } else {
-        ball.current.position.set(bs.at.x, 0.045, bs.at.z);
+        ball.current.position.set(bs.at.x, BALL_R, bs.at.z);
       }
     }
 
     // カメラは犬を追いかける（大きく見えるように近め。成長に合わせて引く）
-    const k = Math.min(1, dt * 1.8);
+    const k = Math.min(1, dt * 1.6);
     const cx = THREE.MathUtils.clamp(b.pos.x * 0.75, -1.2, 1.2);
-    const cz = Math.min(2.7, b.pos.z + 0.75 + 0.75 * scale);
-    camera.position.lerp(new THREE.Vector3(cx, 0.42 + 0.32 * scale, cz), k);
-    look.current.lerp(new THREE.Vector3(b.pos.x, 0.14 * scale, b.pos.z), k);
-    camera.lookAt(look.current);
+    const cz = Math.min(2.7, b.pos.z + 0.8 + 0.75 * size);
+    camera.position.lerp(tmp.v.set(cx, 0.42 + 0.32 * size, cz), k);
+    L.target.lerp(new THREE.Vector3(b.pos.x, floorY + 0.15 * size, b.pos.z), k);
+    camera.lookAt(L.target);
   });
 
   const tapDog = (e: ThreeEvent<PointerEvent>) => {
@@ -379,6 +306,7 @@ function World({ gltf, stage, mood, cmd, onPet, onReady }: { gltf: GLTF; stage: 
   const tapFloor = (e: ThreeEvent<PointerEvent>) => {
     brain.current = command(brain.current, { type: "call", at: { x: e.point.x, z: e.point.z } });
   };
+  const ballTex = tennisBall();
 
   return (
     <>
@@ -388,26 +316,64 @@ function World({ gltf, stage, mood, cmd, onPet, onReady }: { gltf: GLTF; stage: 
         <meshBasicMaterial />
       </mesh>
       <group ref={dog}>
-        <primitive object={model} scale={scale} />
+        {/* 足元のやわらかい影（接地感） */}
+        <mesh ref={shadow} rotation-x={-Math.PI / 2} position={[0, 0.003, 0]} renderOrder={1}>
+          <planeGeometry args={[1, 1]} />
+          <meshBasicMaterial map={blobShadow()} transparent opacity={0.45} depthWrite={false} toneMapped={false} />
+        </mesh>
+        <group ref={body}>
+          <primitive object={model} scale={size} />
+        </group>
         {/* なでる判定（体より少し大きめの透明な箱） */}
-        <mesh position={[0, 0.2 * scale, 0]} onPointerDown={tapDog} visible={false}>
-          <boxGeometry args={[0.32 * scale, 0.42 * scale, 0.56 * scale]} />
+        <mesh position={[0, 0.2 * size, 0]} onPointerDown={tapDog} visible={false}>
+          <boxGeometry args={[0.34 * size, 0.44 * size, 0.58 * size]} />
           <meshBasicMaterial />
         </mesh>
       </group>
       <mesh ref={ball} castShadow>
-        <sphereGeometry args={[0.045, 24, 16]} />
-        <meshStandardMaterial color="#FFD23F" roughness={0.6} />
+        <sphereGeometry args={[BALL_R, 32, 20]} />
+        <meshStandardMaterial map={ballTex} roughness={0.95} />
       </mesh>
-      {bubbles ? <Bubbles key={bubbles} brain={brain} scale={scale} /> : null}
+      {bubbles ? <Bubbles key={bubbles} brain={brain} size={size} /> : null}
     </>
   );
 }
 
+const BALL_R = 0.034;
+const emptyBones: Record<keyof Bones, true> = { head: true, neck: true, spine: true, chest: true, forearmL: true, forearmR: true, handL: true, handR: true, shinL: true, shinR: true, footL: true, footR: true };
+
+/** 骨の付け根の位置を、元の長さの k 倍にする（関節の位置をずらして伸ばす） */
+function setLen(bone: THREE.Bone | undefined, restY: number | undefined, k: number) {
+  if (bone && restY != null) bone.position.y = restY * k;
+}
+
+/** 世界の軸まわりに骨を回す（親の向きを考えて、骨の座標に直す） */
+function rotateWorld(bone: THREE.Bone | undefined, axis: THREE.Vector3, angle: number, t: { q: THREE.Quaternion; q2: THREE.Quaternion }) {
+  if (!bone || !bone.parent || Math.abs(angle) < 1e-4) return;
+  bone.parent.getWorldQuaternion(t.q);
+  const local = axis.clone().applyQuaternion(t.q.invert());
+  t.q2.setFromAxisAngle(local, angle);
+  bone.quaternion.premultiply(t.q2);
+}
+
+function lowestPaw(bones: Bones, v: THREE.Vector3) {
+  let min = Infinity;
+  for (const k of PAWS) {
+    const bone = bones[k as keyof Bones];
+    if (!bone) continue;
+    bone.getWorldPosition(v);
+    min = Math.min(min, v.y);
+  }
+  return min === Infinity ? 0 : min;
+}
+
 /** おふろの泡。犬のまわりにふわふわ浮かんで消える */
-function Bubbles({ brain, scale }: { brain: React.RefObject<BrainState>; scale: number }) {
+function Bubbles({ brain, size }: { brain: React.RefObject<BrainState>; size: number }) {
   const group = useRef<THREE.Group>(null);
-  const seeds = useMemo(() => Array.from({ length: 22 }, () => ({ a: Math.random() * Math.PI * 2, r: 0.1 + Math.random() * 0.15, y: 0.1 + Math.random() * 0.25, s: 0.025 + Math.random() * 0.035, v: 0.05 + Math.random() * 0.1 })), []);
+  const seeds = useMemo(
+    () => Array.from({ length: 26 }, () => ({ a: Math.random() * Math.PI * 2, r: 0.08 + Math.random() * 0.14, y: 0.1 + Math.random() * 0.22, s: 0.018 + Math.random() * 0.03, v: 0.04 + Math.random() * 0.09 })),
+    [],
+  );
   const t = useRef(0);
   useFrame((_, dt) => {
     t.current += dt;
@@ -417,9 +383,9 @@ function Bubbles({ brain, scale }: { brain: React.RefObject<BrainState>; scale: 
     g.position.set(b.pos.x, 0, b.pos.z);
     g.children.forEach((c, i) => {
       const sd = seeds[i];
-      c.position.set(Math.cos(sd.a + t.current * 0.5) * sd.r * scale, (sd.y + t.current * sd.v) * scale, Math.sin(sd.a + t.current * 0.5) * sd.r * scale);
+      c.position.set(Math.cos(sd.a + t.current * 0.5) * sd.r * size, (sd.y + t.current * sd.v) * size, Math.sin(sd.a + t.current * 0.5) * sd.r * size);
       const fade = Math.max(0, 1 - Math.max(0, t.current - 2.6) / 1.2);
-      c.scale.setScalar(sd.s * scale * fade + 1e-4);
+      c.scale.setScalar(sd.s * size * fade + 1e-4);
     });
     g.visible = t.current < 4;
   });
@@ -427,8 +393,8 @@ function Bubbles({ brain, scale }: { brain: React.RefObject<BrainState>; scale: 
     <group ref={group}>
       {seeds.map((_, i) => (
         <mesh key={i}>
-          <sphereGeometry args={[1, 14, 10]} />
-          <meshStandardMaterial color="#FFFFFF" emissive="#D6ECFF" emissiveIntensity={0.55} transparent opacity={0.5} roughness={0.15} depthWrite={false} />
+          <sphereGeometry args={[1, 16, 12]} />
+          <meshPhysicalMaterial color="#FFFFFF" transparent opacity={0.35} roughness={0.05} metalness={0} iridescence={1} iridescenceIOR={1.3} envMapIntensity={1.5} depthWrite={false} />
         </mesh>
       ))}
     </group>

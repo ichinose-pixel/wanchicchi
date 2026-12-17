@@ -51,9 +51,19 @@ mesh.data.transform(Matrix.Scale(s, 4) @ Matrix.Translation((-cx, -(mn[1] + mx[1
 mesh.data.update()
 
 # ---------------------------------------------------------------- テクスチャを軽くする
+# 毛の色（ベースカラー）は細かさが見た目を決めるので大きめに残し、ほかは軽くする
+base_imgs = set()
+for mat in mesh.data.materials:
+    if mat and mat.use_nodes:
+        for node in mat.node_tree.nodes:
+            if node.type == "BSDF_PRINCIPLED":
+                for link in node.inputs["Base Color"].links:
+                    if link.from_node.type == "TEX_IMAGE":
+                        base_imgs.add(link.from_node.image.name)
 for img in bpy.data.images:
-    if img.size[0] > TEX:
-        img.scale(TEX, TEX)
+    limit = CFG.get("base_texture", 2048) if img.name in base_imgs else TEX
+    if img.size[0] > limit:
+        img.scale(limit, limit)
 
 
 # ---------------------------------------------------------------- 骨格
@@ -174,20 +184,36 @@ def rot(name, deg_x=0.0, deg_y=0.0, deg_z=0.0):
     return q
 
 
-def pose(frame, spec, loc=None):
-    """spec: {骨: (x, y, z) 度}。指定のない骨は休み姿勢"""
+def lowest_point():
+    """いまの姿勢で、体のいちばん低い所の高さ（床にめり込んでいないかを見る）"""
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = mesh.evaluated_get(dg)
+    m = ev.to_mesh()
+    co = np.empty(len(m.vertices) * 3)
+    m.vertices.foreach_get("co", co)
+    ev.to_mesh_clear()
+    return co[2::3].min()
+
+
+def pose(frame, spec, loc=None, ground=True):
+    """spec: {骨: (x, y, z) 度}。指定のない骨は休み姿勢。
+    ground=True なら、体のいちばん低い所がちょうど床（高さ0）に来るよう上下を合わせる"""
     for b in pb:
         b.rotation_quaternion = rot(b.name, *spec.get(b.name, (0, 0, 0)))
         b.keyframe_insert("rotation_quaternion", frame=frame)
-    pb["root"].location = Vector((0, 0, 0))
     # root は骨の向き（-Y 方向）で動くので、世界座標の (x, y, z) を骨の座標に直す
-    if loc:
-        pb["root"].location = REST["root"].inverted() @ (Vector(loc) * k)
+    world = Vector(loc or (0, 0, 0)) * k
+    pb["root"].location = REST["root"].inverted() @ world
     pb["root"].keyframe_insert("location", frame=frame)
+    if ground:
+        bpy.context.scene.frame_set(frame)
+        world.z -= lowest_point()
+        pb["root"].location = REST["root"].inverted() @ world
+        pb["root"].keyframe_insert("location", frame=frame)
 
 
 def action(name, frames, cyclic=True):
-    """frames: [(時刻 秒, spec, root の移動)]"""
+    """frames: [(時刻 秒, spec, root の移動)]。上下は自動で床に合わせる"""
     act = bpy.data.actions.new(name)
     rig.animation_data_create()
     rig.animation_data.action = act
@@ -247,17 +273,18 @@ action("idle", series(4.0, 24, lambda t: (merge(
      "head": (0, 0, 4 * math.sin(2 * math.pi * t / 4 + 1))},
     wag(t, 10, 0.5)), None)))
 
-# 歩く：対角の足が同時に動く
+# 歩く：4拍子（左後ろ→左前→右後ろ→右前）。頭と腰が小さく上下する
 def walk_pose(t, period, amp, bendamp, bob):
     ph = 2 * math.pi * t / period
-    sw = lambda p: amp * math.sin(ph + p)
-    lift = lambda p: bendamp * max(0, math.sin(ph + p + math.pi / 2))
+    off = {"H.L": 0.0, "F.L": 0.5 * math.pi, "H.R": math.pi, "F.R": 1.5 * math.pi}
+    sw = {kk: amp * math.sin(ph + o) for kk, o in off.items()}
+    lift = {kk: bendamp * max(0, math.sin(ph + o + math.pi / 2)) ** 1.5 for kk, o in off.items()}
     return merge(
-        legs(sw(0), sw(math.pi), sw(math.pi), sw(0),
-             {"F.R": lift(0), "F.L": lift(math.pi), "H.R": lift(math.pi), "H.L": lift(0)}),
-        {"spine": (0, 0, 3 * math.sin(ph)), "neck": (2 * math.sin(2 * ph), 0, 0)},
+        legs(sw["F.R"], sw["F.L"], sw["H.R"] * 0.9, sw["H.L"] * 0.9, lift),
+        {"spine": (0, 0, 3 * math.sin(ph)), "chest": (0, 0, -2 * math.sin(ph)),
+         "neck": (2.5 * math.sin(2 * ph), 0, -2 * math.sin(ph)), "head": (-1.5 * math.sin(2 * ph), 0, 0)},
         wag(t, 14, 1 / period),
-    ), (0, 0, bob * abs(math.sin(ph)))
+    ), None
 
 action("walk", series(0.7, 14, lambda t: walk_pose(t, 0.7, 22, 30, 0.004)))
 
@@ -298,13 +325,21 @@ action("sit", series(3.0, 12, lambda t: (merge(SIT, {"neck": (-4 + 2 * math.sin(
 # ふせ：おなかを床につけ、ひじから先を前に出す
 LIE = merge(
     {"neck": (6, 0, 0), "head": (-4, 0, 0)},
-    limbs((-10, 95, -75), (-10, 95, -75), (55, -140, 80), (55, -140, 80)),
+    # 前足：ひじを床につけ、ひじから先を前へまっすぐ
+    limbs((-50, 135, -82), (-50, 135, -82), (0, 0, 0), (0, 0, 0)),
+    # 後ろ足：ひざを外へ開いて、足先を体の下にしまう
+    {"thigh.R": (62, -28, 0), "shin.R": (-150, 0, 0), "foot.R": (95, 0, 0),
+     "thigh.L": (62, 28, 0), "shin.L": (-150, 0, 0), "foot.L": (95, 0, 0)},
 )
 LIE_LOC = (0, 0, -0.105)
 action("lie", series(4.0, 12, lambda t: (merge(LIE, {"chest": (1.5 * math.sin(2 * math.pi * t / 2), 0, 0)}, wag(t, 6, 0.4)), LIE_LOC)))
 
 # ねる：ふせのまま頭を前足の上に置き、ゆっくり呼吸
-SLEEP = merge(LIE, {"neck": (-22, 0, -6), "head": (-6, 0, -6), "tail1": (0, 0, 35), "tail2": (0, 0, 25)})
+# まるくなって眠る：体を少し横に倒し、背骨を弓なりに曲げて、頭をおしりの方へ。しっぽは体に沿わせる
+SLEEP = merge(LIE, {
+    "spine": (0, 0, 12), "chest": (0, 0, 14), "neck": (-30, 0, 22), "head": (8, 0, 14),
+    "tail1": (0, 0, 55), "tail2": (0, 0, 40), "tail3": (0, 0, 30),
+})
 action("sleep", series(4.0, 12, lambda t: (merge(SLEEP, {"chest": (2.5 * math.sin(2 * math.pi * t / 4), 0, 0)}), LIE_LOC)))
 
 # 食べる：首を下げて、もぐもぐ

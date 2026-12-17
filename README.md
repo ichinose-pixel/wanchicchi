@@ -44,7 +44,9 @@ python3 scripts/import_demo_dogs.py urls.csv
 - モデル：子犬の写真から Higgsfield（Meshy）で3D化 → `scripts/dog3d/rig.py` で骨格と9種類の動き（待機・歩く・走る・おすわり・ふせ・寝る・食べる・しっぽ振り・ぶるぶる）を付けて `assets/models/<犬>.glb` に書き出す
 - ふるまい：`src/three/brain.ts`（どこへ行くか・何をするかを決める純粋なロジック。テストあり）
 - 描画：`src/three/DogWorld.tsx`（部屋・光と影・ボール・泡・カメラ）
-- いまは柴犬のみ。モデルのない子は写真で表示。成長は子犬のモデルを大きくして表現（成犬のモデルは今後）
+- 部屋：`src/three/Room.tsx`（家具）、`src/three/textures.ts`（床板・布・壁などの質感をコードで生成）。犬は家具をよけて歩き、動きは1コマごとに床の高さに合わせてあるのでめり込まない
+- 成長：`src/three/models.ts` の `growth()`。日齢に合わせて毎日少しずつ大きくなり（全長 約36cm → 約70cm）、頭が小さく足と胴が長いおとなの体つきに変わる
+- いまは柴犬のみ。モデルのない子は写真で表示
 
 ```bash
 pip install bpy   # Blender の Python モジュール

@@ -20,7 +20,7 @@ function run(b: BrainState, secs: number, dt = 1 / 30) {
 test("ごはん: 皿まで行って食べ、食べ終わりを知らせる", () => {
   const b = command(createBrain("normal"), { type: "feed" });
   const mid = run(b, 3.5);
-  assert.ok(dist(mid.b.pos, ROOM.bowl) < 0.3, "皿のそばにいる");
+  assert.ok(dist(mid.b.pos, ROOM.bowl) < 0.4, "皿のそばにいる");
   assert.equal(mid.b.clip, "eat");
   const end = run(mid.b, 5);
   assert.ok(end.events.includes("ateFood"));
@@ -53,4 +53,24 @@ test("眠くなるとベッドで寝て、起こすと起きる", () => {
 test("何も頼まなくても、気まぐれに動く", () => {
   const r = run(createBrain("happy"), 60);
   assert.ok(dist(r.b.pos, { x: 0, z: 0.1 }) > 0.05 || r.b.clip !== "idle");
+});
+
+test("ごはん皿やベッドを突き抜けない（寝に行くときはベッドに入る）", () => {
+  let b: BrainState = { ...createBrain("normal"), pos: { x: -1.05, z: 0.4 } };
+  b = command(b, { type: "call", at: { x: -1.05, z: -1.05 } });
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const bed = ROOM.obstacles[1];
+  for (let i = 0; i < 300; i++) {
+    b = step(b, 1 / 30, rand).b;
+    assert.ok(dist(b.pos, bed) >= bed.r + 0.09, `ベッドに入っていない (${i})`);
+  }
+  b = run(setMood(b, "sleeping"), 15).b;
+  assert.ok(dist(b.pos, ROOM.bed) < 0.1);
+});
+
+test("大きくなると壁から離れる", () => {
+  const big = command(createBrain("normal", 1.6), { type: "call", at: { x: 9, z: -9 } });
+  const r = run(big, 12);
+  assert.ok(r.b.pos.z >= ROOM.minZ + 0.2);
 });
