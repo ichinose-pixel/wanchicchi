@@ -45,7 +45,8 @@ export default function Home() {
   const sceneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const [view3d, setView3d] = useState(true);
-  const [failed3d, setFailed3d] = useState(false);
+  const [failed3d, setFailed3d] = useState<string | null>(null);
+  const fail3d = (e: unknown) => setFailed3d(e instanceof Error ? e.message : String(e));
   const [worldCmd, setWorldCmd] = useState<WorldCommand | null>(null);
 
   const mood = pet ? moodOf(pet) : "normal";
@@ -163,8 +164,8 @@ export default function Home() {
 
         {show3d && model ? (
           <View style={s.stage3d}>
-            <Safe3D onError={() => setFailed3d(true)}>
-              <DogWorld model={model} stage={pet.stage} mood={mood} cmd={worldCmd} onPet={() => run("pet")} onError={() => setFailed3d(true)} />
+            <Safe3D onError={fail3d}>
+              <DogWorld model={model} stage={pet.stage} mood={mood} cmd={worldCmd} onPet={() => run("pet")} onError={fail3d} />
             </Safe3D>
             {say ? (
               <View style={s.bubble} pointerEvents="none">
@@ -198,7 +199,20 @@ export default function Home() {
                   ))}
                 </View>
                 <Text style={[s.hint, s.photoHint]}>タップでなでる</Text>
-                {model && !failed3d ? <ViewToggle is3d={false} onPress={() => setView3d(true)} /> : null}
+                {model ? (
+                  <ViewToggle
+                    is3d={false}
+                    onPress={() => {
+                      setFailed3d(null);
+                      setView3d(true);
+                    }}
+                  />
+                ) : null}
+                {failed3d ? (
+                  <Text style={s.failNote} numberOfLines={2}>
+                    3Dを表示できませんでした（{failed3d.slice(0, 80)}）
+                  </Text>
+                ) : null}
               </PhotoStage>
             </Animated.View>
           </Pressable>
@@ -334,6 +348,7 @@ const s = StyleSheet.create({
   room: { height: 340, borderRadius: 28, backgroundColor: C.wall, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" },
   stage3d: { height: 400, borderRadius: 28, overflow: "hidden", backgroundColor: "#F4E6D4" },
   toggle: { position: "absolute", top: 12, left: 12, backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, zIndex: 3 },
+  failNote: { position: "absolute", top: 52, left: 12, right: 12, fontSize: 11, color: "#fff", textShadowColor: "rgba(0,0,0,0.6)", textShadowRadius: 3 },
   toggleText: { fontSize: 13, fontWeight: "900", color: C.ink },
   night: { backgroundColor: "#C9C3E8" },
   window: { position: "absolute", top: 26, left: 26, width: 92, height: 80, borderRadius: 14, backgroundColor: C.sky, borderWidth: 6, borderColor: "#fff", alignItems: "center", justifyContent: "center" },
