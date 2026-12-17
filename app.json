@@ -12,9 +12,6 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleDevelopmentRegion": "ja"
-      },
-      "config": {
-        "usesNonExemptEncryption": false
       }
     },
     "android": {
