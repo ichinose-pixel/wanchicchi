@@ -14,6 +14,10 @@ import { useSettings } from "../lib/settings";
 import { usePet } from "../lib/store";
 import { C } from "../lib/theme";
 import { hasPhotos, pickShot, sceneForMood, type Scene } from "../media/catalog";
+import type { Command } from "../three/brain";
+import { DogWorld, type WorldCommand } from "../three/DogWorld";
+import { modelFor } from "../three/models";
+import { Safe3D } from "../three/Safe3D";
 
 /** お世話のあと数秒だけ見せる場面 */
 const ACTION_SCENE: Record<ActionId, Scene> = { feed: "eat", treat: "happy", play: "play", walk: "walk", bath: "bath", sleep: "sleep", pet: "pet" };
@@ -40,12 +44,18 @@ export default function Home() {
   const [actionScene, setActionScene] = useState<Scene | null>(null);
   const sceneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  const [view3d, setView3d] = useState(true);
+  const [failed3d, setFailed3d] = useState(false);
+  const [worldCmd, setWorldCmd] = useState<WorldCommand | null>(null);
+
   const mood = pet ? moodOf(pet) : "normal";
   const petRef = useRef(pet);
   petRef.current = pet;
 
   const photo = !!pet && hasPhotos(pet.dogId);
-  const shot = pet && photo ? pickShot(pet.dogId!, pet.stage, actionScene ?? sceneForMood(mood)) : null;
+  const model = pet ? modelFor(pet.dogId) : null;
+  const show3d = !!model && view3d && !failed3d;
+  const shot = pet && photo && !show3d ? pickShot(pet.dogId!, pet.stage, actionScene ?? sceneForMood(mood)) : null;
 
   // 見た写真をアルバムに入れる
   useEffect(() => {
@@ -94,10 +104,17 @@ export default function Home() {
     ]).start();
   };
 
+  const send = (c: Command) => setWorldCmd((w) => ({ n: (w?.n ?? 0) + 1, c }));
+
   const run = (id: ActionId) => {
     const r = act(pet, id);
     setPet(r.pet);
     speak(r.say);
+    if (r.ok && show3d) {
+      if (id === "play") send({ type: "play", ball: { x: (Math.random() * 2 - 1) * 1.2, z: -0.4 - Math.random() * 0.6 } });
+      else if (id === "sleep") send({ type: r.pet.sleeping ? "sleep" : "wake" });
+      else send({ type: id });
+    }
     if (r.ok) {
       hop(id === "play" || id === "walk");
       if (id !== "sleep") {
@@ -144,7 +161,28 @@ export default function Home() {
           </Pressable>
         </View>
 
-        {shot ? (
+        {show3d && model ? (
+          <View style={s.stage3d}>
+            <Safe3D onError={() => setFailed3d(true)}>
+              <DogWorld model={model} stage={pet.stage} mood={mood} cmd={worldCmd} onPet={() => run("pet")} onError={() => setFailed3d(true)} />
+            </Safe3D>
+            {say ? (
+              <View style={s.bubble} pointerEvents="none">
+                <Text style={s.bubbleText}>{say}</Text>
+                <View style={s.bubbleTail} />
+              </View>
+            ) : null}
+            <View style={s.photoHearts} pointerEvents="none">
+              {hearts.map((h) => (
+                <Heart key={h} onDone={() => setHearts((list) => list.filter((x) => x !== h))} />
+              ))}
+            </View>
+            <Text style={[s.hint, s.photoHint]} pointerEvents="none">
+              {pet.name}をタップでなでる・床をタップで呼ぶ
+            </Text>
+            {photo ? <ViewToggle is3d onPress={() => setView3d(false)} /> : null}
+          </View>
+        ) : shot ? (
           <Pressable onPress={() => run("pet")} accessibilityRole="button" accessibilityLabel={`${pet.name}をなでる`}>
             <Animated.View style={{ transform: [{ translateY: Animated.multiply(jump, 0.25) }] }}>
               <PhotoStage shot={shot}>
@@ -160,6 +198,7 @@ export default function Home() {
                   ))}
                 </View>
                 <Text style={[s.hint, s.photoHint]}>タップでなでる</Text>
+                {model && !failed3d ? <ViewToggle is3d={false} onPress={() => setView3d(true)} /> : null}
               </PhotoStage>
             </Animated.View>
           </Pressable>
@@ -192,7 +231,7 @@ export default function Home() {
         {!settings.tutorialDone ? (
           <View style={s.tip}>
             <Text style={s.tipH}>{pet.name}との暮らしかた</Text>
-            <Text style={s.tipB}>・写真をタップすると、なでてあげられます</Text>
+            <Text style={s.tipB}>・{model ? "犬をタップするとなでられます。床をタップすると、そこへ来てくれます" : "写真をタップすると、なでてあげられます"}</Text>
             <Text style={s.tipB}>・おなかやごきげんが減ってきたら、お世話してあげてね</Text>
             <Text style={s.tipB}>・本当の時間といっしょに、少しずつ大きくなります</Text>
             <Text style={s.tipB}>・放っておいても、いなくなったりはしません。さみしがるだけです</Text>
@@ -252,6 +291,15 @@ export default function Home() {
   );
 }
 
+/** 3D と写真の切り替え */
+function ViewToggle({ is3d, onPress }: { is3d: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={s.toggle} accessibilityRole="button" accessibilityLabel={is3d ? "写真で見る" : "3Dで見る"} hitSlop={8}>
+      <Text style={s.toggleText}>{is3d ? "しゃしん" : "3D"}</Text>
+    </Pressable>
+  );
+}
+
 function Heart({ onDone }: { onDone: () => void }) {
   const v = useRef(new Animated.Value(0)).current;
   const dx = useRef((Math.random() - 0.5) * 120).current;
@@ -284,6 +332,9 @@ const s = StyleSheet.create({
   meta: { fontSize: 14, color: C.sub, fontWeight: "700", marginTop: 2 },
   album: { width: 52, height: 52, borderRadius: 26, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
   room: { height: 340, borderRadius: 28, backgroundColor: C.wall, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" },
+  stage3d: { height: 400, borderRadius: 28, overflow: "hidden", backgroundColor: "#F4E6D4" },
+  toggle: { position: "absolute", top: 12, left: 12, backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, zIndex: 3 },
+  toggleText: { fontSize: 13, fontWeight: "900", color: C.ink },
   night: { backgroundColor: "#C9C3E8" },
   window: { position: "absolute", top: 26, left: 26, width: 92, height: 80, borderRadius: 14, backgroundColor: C.sky, borderWidth: 6, borderColor: "#fff", alignItems: "center", justifyContent: "center" },
   windowBar: { position: "absolute", width: 6, height: "100%", backgroundColor: "#fff" },

@@ -1,0 +1,350 @@
+"""3Dの子犬（Meshy で生成した GLB）に骨格と動きを付けて、アプリ用の GLB にする。
+
+使い方（Blender の Python モジュール bpy が必要: pip install bpy）:
+    python3 -I scripts/dog3d/rig.py -- <入力.glb> <出力.glb> [設定.json]
+
+設定（JSON、省略可）で犬ごとの骨の位置を調整できる。既定値は柴犬の子犬（scripts/dog3d/shiba.json）。
+
+出力に入る動き（src/three/brain.ts の Clip と同じ名前）:
+    idle walk run sit lie sleep eat wag shake
+"""
+import json
+import math
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Euler, Matrix, Quaternion, Vector
+
+args = sys.argv[sys.argv.index("--") + 1 :]
+SRC, OUT = args[0], args[1]
+CFG = json.load(open(args[2])) if len(args) > 2 else {}
+
+LENGTH = CFG.get("length", 0.42)  # 鼻先からおしりまで（メートル）
+TEX = CFG.get("texture", 1024)  # テクスチャの一辺
+FPS = 30
+
+
+# ---------------------------------------------------------------- 読み込みと向きの正規化
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=SRC)
+mesh = [o for o in bpy.context.scene.objects if o.type == "MESH"][0]
+mesh.name = "Dog"
+mesh.data.transform(mesh.matrix_world)
+mesh.matrix_world = Matrix.Identity(4)
+
+V = np.array([v.co[:] for v in mesh.data.vertices])
+xy = V[:, :2] - V[:, :2].mean(0)
+w, vecs = np.linalg.eigh(np.cov(xy.T))
+axis = vecs[:, np.argmax(w)]
+hint = np.array(CFG.get("head_hint", [1, -1]))  # 頭がある向きのおおよそ（生成時の向き）
+if axis @ hint < 0:
+    axis = -axis
+# 頭を Blender の -Y（glTF の +Z、three.js でカメラの方）へ向ける
+mesh.data.transform(Matrix.Rotation(math.radians(-90) - math.atan2(axis[1], axis[0]), 4, "Z"))
+V = np.array([v.co[:] for v in mesh.data.vertices])
+mn, mx = V.min(0), V.max(0)
+s = LENGTH / (mx[1] - mn[1])
+body = V[(V[:, 2] - mn[2]) * s > 0.12 * LENGTH / 0.42]  # 足を除いた胴の中心で左右をそろえる
+cx = (body[:, 0].min() + body[:, 0].max()) / 2
+mesh.data.transform(Matrix.Scale(s, 4) @ Matrix.Translation((-cx, -(mn[1] + mx[1]) / 2, -mn[2])))
+mesh.data.update()
+
+# ---------------------------------------------------------------- テクスチャを軽くする
+for img in bpy.data.images:
+    if img.size[0] > TEX:
+        img.scale(TEX, TEX)
+
+
+# ---------------------------------------------------------------- 骨格
+k = LENGTH / 0.42  # 柴犬の子犬（全長 42cm）を基準にした倍率
+def P(x, y, z):
+    return Vector((x * k, y * k, z * k))
+
+
+B = CFG.get("bones") or {
+    # 名前: (根元, 先端, 親)
+    "root": ((0, 0.02, 0), (0, -0.02, 0), None),
+    "hips": ((0, 0.15, 0.225), (0, 0.06, 0.235), "root"),
+    "spine": ((0, 0.06, 0.235), (0, -0.01, 0.24), "hips"),
+    "chest": ((0, -0.01, 0.24), (0, -0.07, 0.245), "spine"),
+    "neck": ((0, -0.07, 0.245), (-0.008, -0.115, 0.285), "chest"),
+    "head": ((-0.008, -0.115, 0.285), (-0.03, -0.205, 0.27), "neck"),
+    "tail1": ((0, 0.17, 0.25), (0, 0.19, 0.30), "hips"),
+    "tail2": ((0, 0.19, 0.30), (0, 0.165, 0.335), "tail1"),
+    "tail3": ((0, 0.165, 0.335), (0, 0.115, 0.325), "tail2"),
+    "upperarm.R": ((0.05, -0.055, 0.19), (0.06, -0.05, 0.11), "chest"),
+    "forearm.R": ((0.06, -0.05, 0.11), (0.075, -0.055, 0.035), "upperarm.R"),
+    "hand.R": ((0.075, -0.055, 0.035), (0.073, -0.10, 0.008), "forearm.R"),
+    "upperarm.L": ((-0.025, -0.055, 0.19), (-0.02, -0.05, 0.11), "chest"),
+    "forearm.L": ((-0.02, -0.05, 0.11), (-0.03, -0.052, 0.035), "upperarm.L"),
+    "hand.L": ((-0.03, -0.052, 0.035), (-0.026, -0.10, 0.008), "forearm.L"),
+    "thigh.R": ((0.045, 0.13, 0.19), (0.058, 0.15, 0.115), "hips"),
+    "shin.R": ((0.058, 0.15, 0.115), (0.055, 0.185, 0.045), "thigh.R"),
+    "foot.R": ((0.055, 0.185, 0.045), (0.062, 0.14, 0.008), "shin.R"),
+    "thigh.L": ((-0.045, 0.13, 0.19), (-0.06, 0.15, 0.115), "hips"),
+    "shin.L": ((-0.06, 0.15, 0.115), (-0.066, 0.17, 0.045), "thigh.L"),
+    "foot.L": ((-0.066, 0.17, 0.045), (-0.076, 0.13, 0.008), "shin.L"),
+}
+
+arm_data = bpy.data.armatures.new("DogRig")
+rig = bpy.data.objects.new("DogRig", arm_data)
+bpy.context.scene.collection.objects.link(rig)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.mode_set(mode="EDIT")
+for name, (head, tail, parent) in B.items():
+    eb = arm_data.edit_bones.new(name)
+    eb.head, eb.tail = P(*head), P(*tail)
+    eb.roll = 0
+for name, (_, _, parent) in B.items():
+    if parent:
+        eb = arm_data.edit_bones[name]
+        eb.parent = arm_data.edit_bones[parent]
+        eb.use_connect = (eb.head - eb.parent.tail).length < 1e-4
+bpy.ops.object.mode_set(mode="OBJECT")
+arm_data.bones["root"].use_deform = False
+
+
+# ---------------------------------------------------------------- 肌（どの頂点がどの骨で動くか）
+def seg_dist(p, a, b):
+    ab = b - a
+    t = np.clip(((p - a) @ ab) / (ab @ ab), 0, 1)
+    return np.linalg.norm(p - (a + np.outer(t, ab)), axis=1)
+
+
+def skin_by_regions():
+    """足は胴の下の柱ごと、胴・首・頭・しっぽは近さで重みを付ける（自動の重み付けが失敗したとき用）"""
+    pts = np.array([v.co[:] for v in mesh.data.vertices])
+    names = [n for n in B if n != "root"]
+    D = np.stack([seg_dist(pts, np.array(P(*B[n][0])), np.array(P(*B[n][1]))) for n in names], 1)
+    belly = 0.125 * k
+    leg = np.array([("arm" in n or "fore" in n or "hand" in n or "thigh" in n or "shin" in n or "foot" in n) for n in names])
+    front = np.array([("arm" in n or "fore" in n or "hand" in n) for n in names])
+    right = np.array([n.endswith(".R") for n in names])
+    mid_y = 0.05 * k
+    for i, p in enumerate(pts):
+        d = D[i].copy()
+        if p[2] < belly:  # 胴より下は足だけ。前後・左右で足を決める
+            is_front = p[1] < mid_y
+            is_right = p[0] > (0.025 if is_front else -0.005) * k
+            allow = leg & (front == is_front) & (right == is_right)
+            d[~allow] = np.inf
+        elif p[2] < belly + 0.05 * k:
+            d[leg] *= 1.6  # 付け根は胴と混ぜる
+        else:
+            d[leg] *= 3.0
+        D[i] = d
+    # いちばん近い骨との差で重みを決める（どの骨からも遠い頂点が取り残されないように）
+    Dm = D.min(1, keepdims=True)
+    W = np.exp(-(((D - Dm) / (0.018 * k)) ** 2))
+    W[~np.isfinite(D)] = 0
+    W /= W.sum(1, keepdims=True) + 1e-9
+    for n in names:
+        mesh.vertex_groups.new(name=n)
+    for i in range(len(pts)):
+        top = np.argsort(-W[i])[:4]
+        tot = W[i, top].sum()
+        for j in top:
+            if W[i, j] > 0.01:
+                mesh.vertex_groups[names[j]].add([i], float(W[i, j] / tot), "REPLACE")
+
+
+skin_by_regions()
+mod = mesh.modifiers.new("Armature", "ARMATURE")
+mod.object = rig
+mesh.parent = rig
+
+
+# ---------------------------------------------------------------- 動き
+rig.rotation_mode = "XYZ"
+pb = rig.pose.bones
+for b in pb:
+    b.rotation_mode = "QUATERNION"
+REST = {b.name: b.bone.matrix_local.to_3x3() for b in pb}
+X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
+
+
+def rot(name, deg_x=0.0, deg_y=0.0, deg_z=0.0):
+    """世界の軸まわりの回転（度）を、骨の向きに直して返す。x: 前後に振る（＋で先端が前＝-Y へ）、z: 左右"""
+    q = Quaternion()
+    m = REST[name]
+    for axis, deg in ((X, -deg_x), (Y, deg_y), (Z, deg_z)):
+        if deg:
+            q = Quaternion((m.inverted() @ axis).normalized(), math.radians(deg)) @ q
+    return q
+
+
+def pose(frame, spec, loc=None):
+    """spec: {骨: (x, y, z) 度}。指定のない骨は休み姿勢"""
+    for b in pb:
+        b.rotation_quaternion = rot(b.name, *spec.get(b.name, (0, 0, 0)))
+        b.keyframe_insert("rotation_quaternion", frame=frame)
+    pb["root"].location = Vector((0, 0, 0))
+    # root は骨の向き（-Y 方向）で動くので、世界座標の (x, y, z) を骨の座標に直す
+    if loc:
+        pb["root"].location = REST["root"].inverted() @ (Vector(loc) * k)
+    pb["root"].keyframe_insert("location", frame=frame)
+
+
+def action(name, frames, cyclic=True):
+    """frames: [(時刻 秒, spec, root の移動)]"""
+    act = bpy.data.actions.new(name)
+    rig.animation_data_create()
+    rig.animation_data.action = act
+    for t, spec, loc in frames:
+        pose(1 + round(t * FPS), spec, loc)
+    for fc in getattr(act, "fcurves", []) or []:
+        if cyclic:
+            fc.modifiers.new("CYCLES")
+    act.use_fake_user = True
+    track = rig.animation_data.nla_tracks.new()
+    track.name = name
+    track.strips.new(name, 1, act)
+    rig.animation_data.action = None
+    return act
+
+
+def legs(fr, fl, hr, hl, bend=None):
+    """各足の前後の振り（度、＋で前）。bend は {足: ひざの曲げ}"""
+    bend = bend or {}
+    out = {}
+    for side, (u, f, h), swing in (
+        (".R", ("upperarm", "forearm", "hand"), fr),
+        (".L", ("upperarm", "forearm", "hand"), fl),
+    ):
+        b = bend.get("F" + side, 0)
+        out[u + side] = (swing, 0, 0)
+        out[f + side] = (-b, 0, 0)
+        out[h + side] = (b * 0.6, 0, 0)
+    for side, (u, f, h), swing in ((".R", ("thigh", "shin", "foot"), hr), (".L", ("thigh", "shin", "foot"), hl)):
+        b = bend.get("H" + side, 0)
+        out[u + side] = (swing, 0, 0)
+        out[f + side] = (-b, 0, 0)
+        out[h + side] = (b * 0.6, 0, 0)
+    return out
+
+
+def merge(*specs):
+    out = {}
+    for s_ in specs:
+        out.update(s_)
+    return out
+
+
+def wag(t, amp=20, hz=1.2):
+    a = amp * math.sin(2 * math.pi * hz * t)
+    return {"tail1": (0, 0, a), "tail2": (0, 0, a * 0.6), "tail3": (0, 0, a * 0.4)}
+
+
+def series(dur, n, fn):
+    return [(dur * i / n, *fn(dur * i / n)) for i in range(n + 1)]
+
+
+# 立って待つ：呼吸、ゆっくり見回す、しっぽを小さく振る
+action("idle", series(4.0, 24, lambda t: (merge(
+    {"chest": (1.2 * math.sin(2 * math.pi * t / 2), 0, 0),
+     "neck": (2 * math.sin(2 * math.pi * t / 4), 0, 6 * math.sin(2 * math.pi * t / 4)),
+     "head": (0, 0, 4 * math.sin(2 * math.pi * t / 4 + 1))},
+    wag(t, 10, 0.5)), None)))
+
+# 歩く：対角の足が同時に動く
+def walk_pose(t, period, amp, bendamp, bob):
+    ph = 2 * math.pi * t / period
+    sw = lambda p: amp * math.sin(ph + p)
+    lift = lambda p: bendamp * max(0, math.sin(ph + p + math.pi / 2))
+    return merge(
+        legs(sw(0), sw(math.pi), sw(math.pi), sw(0),
+             {"F.R": lift(0), "F.L": lift(math.pi), "H.R": lift(math.pi), "H.L": lift(0)}),
+        {"spine": (0, 0, 3 * math.sin(ph)), "neck": (2 * math.sin(2 * ph), 0, 0)},
+        wag(t, 14, 1 / period),
+    ), (0, 0, bob * abs(math.sin(ph)))
+
+action("walk", series(0.7, 14, lambda t: walk_pose(t, 0.7, 22, 30, 0.004)))
+
+# 走る：前足と後ろ足がそろって動く（ギャロップ）
+def run_pose(t, period=0.36):
+    ph = 2 * math.pi * t / period
+    f = 38 * math.sin(ph)
+    h = 38 * math.sin(ph + math.pi * 0.8)
+    return merge(
+        legs(f, f * 0.9, h, h * 0.9, {"F.R": 35 * max(0, -math.sin(ph)), "F.L": 35 * max(0, -math.sin(ph)),
+                                     "H.R": 30 * max(0, math.sin(ph + math.pi * 0.8)), "H.L": 30 * max(0, math.sin(ph + math.pi * 0.8))}),
+        {"hips": (6 * math.sin(ph), 0, 0), "chest": (-6 * math.sin(ph), 0, 0), "neck": (5 * math.sin(ph), 0, 0)},
+        wag(t, 25, 1 / period),
+    ), (0, 0, 0.018 * max(0, math.sin(ph)))
+
+action("run", series(0.36, 12, run_pose))
+
+def limbs(fr=(0, 0, 0), fl=(0, 0, 0), hr=(0, 0, 0), hl=(0, 0, 0)):
+    """足ごとに（付け根, ひじ・ひざ, 手首・かかと）の前後の回転（度、＋で先が前へ）"""
+    out = {}
+    for side, v in ((".R", fr), (".L", fl)):
+        for bone, deg in zip(("upperarm", "forearm", "hand"), v):
+            out[bone + side] = (deg, 0, 0)
+    for side, v in ((".R", hr), (".L", hl)):
+        for bone, deg in zip(("thigh", "shin", "foot"), v):
+            out[bone + side] = (deg, 0, 0)
+    return out
+
+
+# おすわり：体全体を起こし（おしりが下がる）、前足はまっすぐ、後ろ足をたたむ
+SIT = merge(
+    {"root": (CFG.get("sit_pitch", 32), 0, 0), "chest": (6, 0, 0), "neck": (-4, 0, 0), "head": (-18, 0, 0)},
+    limbs((-32, 0, 0), (-32, 0, 0), (40, -120, 75), (40, -120, 75)),
+)
+SIT_LOC = (0, 0.0, -0.0)
+action("sit", series(3.0, 12, lambda t: (merge(SIT, {"neck": (-4 + 2 * math.sin(2 * math.pi * t / 3), 0, 5 * math.sin(2 * math.pi * t / 3))}, wag(t, 8, 0.6)), SIT_LOC)))
+
+# ふせ：おなかを床につけ、ひじから先を前に出す
+LIE = merge(
+    {"neck": (6, 0, 0), "head": (-4, 0, 0)},
+    limbs((-10, 95, -75), (-10, 95, -75), (55, -140, 80), (55, -140, 80)),
+)
+LIE_LOC = (0, 0, -0.105)
+action("lie", series(4.0, 12, lambda t: (merge(LIE, {"chest": (1.5 * math.sin(2 * math.pi * t / 2), 0, 0)}, wag(t, 6, 0.4)), LIE_LOC)))
+
+# ねる：ふせのまま頭を前足の上に置き、ゆっくり呼吸
+SLEEP = merge(LIE, {"neck": (-22, 0, -6), "head": (-6, 0, -6), "tail1": (0, 0, 35), "tail2": (0, 0, 25)})
+action("sleep", series(4.0, 12, lambda t: (merge(SLEEP, {"chest": (2.5 * math.sin(2 * math.pi * t / 4), 0, 0)}), LIE_LOC)))
+
+# 食べる：首を下げて、もぐもぐ
+action("eat", series(1.2, 12, lambda t: (merge(
+    {"chest": (-6, 0, 0), "neck": (-55, 0, 0), "head": (-25 + 6 * math.sin(2 * math.pi * t / 0.4), 0, 0)},
+    legs(8, 8, 0, 0, {"F.R": 10, "F.L": 10}), wag(t, 16, 1.6)), (0, 0, -0.006))))
+
+# しっぽを振って喜ぶ：首をかしげる
+action("wag", series(1.0, 16, lambda t: (merge(
+    {"neck": (10, 0, 0), "head": (6, 14 * math.sin(2 * math.pi * t / 2), 0), "hips": (0, 0, 4 * math.sin(2 * math.pi * t * 3))},
+    wag(t, 38, 3)), (0, 0, 0.004 * abs(math.sin(2 * math.pi * t * 3))))))
+
+# ぶるぶる：体をねじって水を飛ばす
+action("shake", series(0.7, 14, lambda t: (merge(
+    {"chest": (0, 22 * math.sin(2 * math.pi * t * 6), 0), "spine": (0, -14 * math.sin(2 * math.pi * t * 6), 0),
+     "hips": (0, 10 * math.sin(2 * math.pi * t * 6), 0), "neck": (0, 18 * math.sin(2 * math.pi * t * 6 + 0.5), 0)},
+    wag(t, 30, 6)), None)))
+
+# 休み姿勢に戻す
+for b in pb:
+    b.rotation_quaternion = Quaternion()
+    b.location = Vector()
+
+# ---------------------------------------------------------------- 書き出し
+bpy.ops.object.select_all(action="DESELECT")
+rig.select_set(True)
+mesh.select_set(True)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.export_scene.gltf(
+    filepath=OUT,
+    export_format="GLB",
+    use_selection=True,
+    export_animations=True,
+    export_animation_mode="NLA_TRACKS",
+    export_force_sampling=True,
+    export_frame_step=1,
+    export_image_format="JPEG",
+    export_jpeg_quality=82,
+    export_skins=True,
+    export_def_bones=True,
+    export_yup=True,
+)
+print("wrote", OUT)

@@ -266,6 +266,11 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
+  "name": "@babel/runtime",
+  "version": "7.29.20",
+  "license": "MIT"
+ },
+ {
   "name": "@babel/template",
   "version": "7.29.17",
   "license": "MIT"
@@ -278,6 +283,16 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
  {
   "name": "@babel/types",
   "version": "7.29.20",
+  "license": "MIT"
+ },
+ {
+  "name": "@expo/config-plugins",
+  "version": "58.0.14",
+  "license": "MIT"
+ },
+ {
+  "name": "@expo/config-types",
+  "version": "58.0.3",
   "license": "MIT"
  },
  {
@@ -296,6 +311,11 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
+  "name": "@expo/json-file",
+  "version": "11.2.1",
+  "license": "MIT"
+ },
+ {
   "name": "@expo/log-box",
   "version": "58.0.16",
   "license": "MIT"
@@ -311,6 +331,11 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
+  "name": "@expo/plist",
+  "version": "0.10.2",
+  "license": "MIT"
+ },
+ {
   "name": "@expo/require-utils",
   "version": "58.0.6",
   "license": "MIT"
@@ -321,8 +346,8 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
-  "name": "@expo/spawn-async",
-  "version": "1.8.0",
+  "name": "@expo/sdk-runtime-versions",
+  "version": "1.0.1",
   "license": "MIT"
  },
  {
@@ -461,6 +486,11 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
+  "name": "@react-three/fiber",
+  "version": "9.8.2",
+  "license": "MIT"
+ },
+ {
   "name": "@sinclair/typebox",
   "version": "0.27.12",
   "license": "MIT"
@@ -468,6 +498,21 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
  {
   "name": "@types/react",
   "version": "19.3.4",
+  "license": "MIT"
+ },
+ {
+  "name": "@types/react-reconciler",
+  "version": "0.28.9",
+  "license": "MIT"
+ },
+ {
+  "name": "@types/webxr",
+  "version": "0.5.24",
+  "license": "MIT"
+ },
+ {
+  "name": "@xmldom/xmldom",
+  "version": "0.8.15",
   "license": "MIT"
  },
  {
@@ -501,13 +546,33 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
+  "name": "base64-js",
+  "version": "1.5.1",
+  "license": "MIT"
+ },
+ {
   "name": "boolbase",
   "version": "1.0.0",
   "license": "ISC"
  },
  {
+  "name": "bplist-creator",
+  "version": "0.1.0",
+  "license": "MIT"
+ },
+ {
+  "name": "bplist-parser",
+  "version": "0.3.1",
+  "license": "MIT"
+ },
+ {
   "name": "browserslist",
   "version": "4.29.6",
+  "license": "MIT"
+ },
+ {
+  "name": "buffer",
+  "version": "6.0.3",
   "license": "MIT"
  },
  {
@@ -528,11 +593,6 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
  {
   "name": "convert-source-map",
   "version": "2.0.0",
-  "license": "MIT"
- },
- {
-  "name": "cross-spawn",
-  "version": "7.1.2",
   "license": "MIT"
  },
  {
@@ -601,8 +661,23 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
+  "name": "expo-asset",
+  "version": "58.0.21",
+  "license": "MIT"
+ },
+ {
   "name": "expo-constants",
   "version": "58.0.16",
+  "license": "MIT"
+ },
+ {
+  "name": "expo-file-system",
+  "version": "58.0.18",
+  "license": "MIT"
+ },
+ {
+  "name": "expo-gl",
+  "version": "58.0.4",
   "license": "MIT"
  },
  {
@@ -646,8 +721,18 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
+  "name": "expo-splash-screen",
+  "version": "58.0.15",
+  "license": "MIT"
+ },
+ {
   "name": "expo-status-bar",
   "version": "58.0.6",
+  "license": "MIT"
+ },
+ {
+  "name": "expo-system-ui",
+  "version": "58.0.7",
   "license": "MIT"
  },
  {
@@ -681,14 +766,14 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
-  "name": "has-flag",
-  "version": "4.0.0",
-  "license": "MIT"
- },
- {
   "name": "https-proxy-agent",
   "version": "7.0.6",
   "license": "MIT"
+ },
+ {
+  "name": "ieee754",
+  "version": "1.2.1",
+  "license": "BSD-3-Clause"
  },
  {
   "name": "invariant",
@@ -701,9 +786,9 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
-  "name": "isexe",
-  "version": "2.0.0",
-  "license": "ISC"
+  "name": "its-fine",
+  "version": "2.1.1",
+  "license": "MIT"
  },
  {
   "name": "jest-validate",
@@ -713,11 +798,6 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
  {
   "name": "jest-worker",
   "version": "29.7.0",
-  "license": "MIT"
- },
- {
-  "name": "jimp-compact",
-  "version": "0.16.1",
   "license": "MIT"
  },
  {
@@ -743,11 +823,6 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
  {
   "name": "lodash.throttle",
   "version": "4.1.1",
-  "license": "MIT"
- },
- {
-  "name": "loose-envify",
-  "version": "1.4.0",
   "license": "MIT"
  },
  {
@@ -841,11 +916,6 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
-  "name": "ms",
-  "version": "2.1.3",
-  "license": "MIT"
- },
- {
   "name": "nanoid",
   "version": "3.3.20",
   "license": "MIT"
@@ -866,23 +936,13 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
-  "name": "parse-png",
-  "version": "2.1.0",
-  "license": "MIT"
- },
- {
-  "name": "path-key",
-  "version": "3.1.1",
-  "license": "MIT"
- },
- {
   "name": "picocolors",
   "version": "1.1.1",
   "license": "ISC"
  },
  {
-  "name": "pngjs",
-  "version": "3.4.0",
+  "name": "plist",
+  "version": "3.1.1",
   "license": "MIT"
  },
  {
@@ -961,6 +1021,11 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
+  "name": "react-use-measure",
+  "version": "2.1.7",
+  "license": "MIT"
+ },
+ {
   "name": "regenerate",
   "version": "1.5.0",
   "license": "MIT"
@@ -986,6 +1051,11 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "BSD-2-Clause"
  },
  {
+  "name": "scheduler",
+  "version": "0.28.0",
+  "license": "MIT"
+ },
+ {
   "name": "semver",
   "version": "6.3.2",
   "license": "ISC"
@@ -1006,13 +1076,13 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
-  "name": "shebang-command",
-  "version": "2.0.0",
+  "name": "simple-plist",
+  "version": "1.3.1",
   "license": "MIT"
  },
  {
-  "name": "shebang-regex",
-  "version": "3.0.0",
+  "name": "slugify",
+  "version": "1.6.9",
   "license": "MIT"
  },
  {
@@ -1031,8 +1101,8 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
-  "name": "supports-color",
-  "version": "7.2.0",
+  "name": "suspend-react",
+  "version": "0.1.3",
   "license": "MIT"
  },
  {
@@ -1041,8 +1111,18 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "BSD-2-Clause"
  },
  {
+  "name": "three",
+  "version": "0.187.0",
+  "license": "MIT"
+ },
+ {
   "name": "throat",
   "version": "5.0.0",
+  "license": "MIT"
+ },
+ {
+  "name": "tinyglobby",
+  "version": "0.2.17",
   "license": "MIT"
  },
  {
@@ -1076,18 +1156,33 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
+  "name": "use-sync-external-store",
+  "version": "1.7.0",
+  "license": "MIT"
+ },
+ {
   "name": "whatwg-fetch",
   "version": "3.6.20",
   "license": "MIT"
  },
  {
-  "name": "which",
-  "version": "2.0.2",
-  "license": "ISC"
- },
- {
   "name": "ws",
   "version": "7.5.15",
+  "license": "MIT"
+ },
+ {
+  "name": "xcode",
+  "version": "4.0.0",
+  "license": "Apache-2.0"
+ },
+ {
+  "name": "xml2js",
+  "version": "0.6.0",
+  "license": "MIT"
+ },
+ {
+  "name": "xmlbuilder",
+  "version": "15.1.1",
   "license": "MIT"
  },
  {
@@ -1098,6 +1193,11 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
  {
   "name": "yargs",
   "version": "17.7.3",
+  "license": "MIT"
+ },
+ {
+  "name": "zustand",
+  "version": "5.1.0",
   "license": "MIT"
  }
 ];
