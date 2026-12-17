@@ -327,8 +327,8 @@ export default function Home() {
         </Text>
       </ScrollView>
 
-      <TrickSheet pet={pet} days={days} visible={sheet === "trick"} onClose={() => setSheet(null)} onTry={tryTrick} />
-      <OutfitSheet pet={pet} visible={sheet === "outfit"} onClose={() => setSheet(null)} onPick={(kind, id) => setPet((p) => ({ ...p, outfit: { ...p.outfit, [kind]: id } }))} />
+      <TrickSheet pet={pet} days={days} visible={sheet === "trick" && !celebrating} onClose={() => setSheet(null)} onTry={tryTrick} />
+      <OutfitSheet pet={pet} visible={sheet === "outfit" && !celebrating} onClose={() => setSheet(null)} onPick={(kind, id) => setPet((p) => ({ ...p, outfit: { ...p.outfit, [kind]: id } }))} />
 
       <Modal visible={!!celebrating} transparent animationType="fade" onRequestClose={() => celebrating && setPet((p) => clearCelebration(p, celebrating.id))}>
         <View style={s.modalBack}>

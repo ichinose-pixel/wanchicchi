@@ -54,6 +54,22 @@ export default function Album() {
         </Pressable>
         <Text style={s.h1}>{pet.name}のアルバム</Text>
 
+        <Text style={s.h2}>撮った写真 {photos.length ? `（${photos.length}枚）` : ""}</Text>
+        {photos.length ? (
+          <View style={s.grid}>
+            {photos.map((p) => (
+              <Pressable key={p.id} style={s.cell} onPress={() => setBig(p)} accessibilityRole="button" accessibilityLabel={`${fmt(p.at)}の写真`}>
+                <View style={[s.cellImg, { aspectRatio: 1 }]}>
+                  <Image source={{ uri: p.uri }} style={s.cellPhoto} resizeMode="cover" />
+                </View>
+                <Text style={s.cellText}>{fmt(p.at)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : (
+          <Text style={s.rowB}>3Dの画面の左下のボタンで、{pet.name}の写真が撮れます。</Text>
+        )}
+
         {photo ? (
           <View style={{ gap: 8 }}>
             <Text style={s.h2}>
@@ -89,22 +105,6 @@ export default function Album() {
               <Text style={s.caption}>いまの{pet.name}（{STAGES[pet.stage].label}）</Text>
             </View>
           </View>
-        )}
-
-        <Text style={s.h2}>撮った写真 {photos.length ? `（${photos.length}枚）` : ""}</Text>
-        {photos.length ? (
-          <View style={s.grid}>
-            {photos.map((p) => (
-              <Pressable key={p.id} style={s.cell} onPress={() => setBig(p)} accessibilityRole="button" accessibilityLabel={`${fmt(p.at)}の写真`}>
-                <View style={[s.cellImg, { aspectRatio: 1 }]}>
-                  <Image source={{ uri: p.uri }} style={s.cellPhoto} resizeMode="cover" />
-                </View>
-                <Text style={s.cellText}>{fmt(p.at)}</Text>
-              </Pressable>
-            ))}
-          </View>
-        ) : (
-          <Text style={s.rowB}>3Dの画面の左下のボタンで、{pet.name}の写真が撮れます。</Text>
         )}
 
         <Text style={s.h2}>
