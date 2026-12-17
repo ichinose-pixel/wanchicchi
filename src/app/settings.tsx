@@ -5,7 +5,8 @@ import { useState } from "react";
 import { Linking, Platform, Text, TextInput, View } from "react-native";
 import { Card, Row, Screen, SectionTitle, s } from "../components/Screen";
 import { Button } from "../components/ui";
-import { rename, setGrowthPaused, skipTime } from "../lib/game";
+import { nextStage, rename, setGrowthPaused, skipTime, skipToNextStage, STAGES } from "../lib/game";
+import { EVAL_STEPS, nextEvalStep } from "../lib/evaluation";
 import { APP_CONFIG } from "../lib/config";
 import { cancelReminders, requestPermission } from "../lib/notify";
 import { clearSettings, useSettings } from "../lib/settings";
@@ -19,6 +20,7 @@ export default function Settings() {
   const [name, setName] = useState(pet?.name ?? "");
   const [notice, setNotice] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmEval, setConfirmEval] = useState(false);
 
   const version = `${Application.nativeApplicationVersion ?? Constants.expoConfig?.version ?? "-"}${Application.nativeBuildVersion ? ` (${Application.nativeBuildVersion})` : ""}`;
   const canNotify = Platform.OS !== "web";
@@ -117,13 +119,58 @@ export default function Settings() {
         </>
       ) : null}
 
-      {__DEV__ && pet ? (
+      {(APP_CONFIG.evalMode || __DEV__) && pet ? (
         <>
-          <SectionTitle>開発用（製品版には出ません）</SectionTitle>
+          <SectionTitle>評価用（製品版には出ません）</SectionTitle>
           <Card>
-            <View style={{ flexDirection: "row", gap: 10, paddingVertical: 12 }}>
+            <View style={{ paddingVertical: 12, gap: 4 }}>
+              <Text style={s.rowB}>この順番で通して触ると、約30分で「むかえる → おとなとの暮らし」まで体験できます。</Text>
+              {EVAL_STEPS.map((st, i) => {
+                const ok = st.done(pet);
+                const now = i === nextEvalStep(pet);
+                return (
+                  <View key={st.title} style={{ flexDirection: "row", gap: 10, paddingVertical: 6, alignItems: "flex-start" }}>
+                    <Text style={{ width: 24, fontSize: 16, fontWeight: "900", color: ok ? C.accent : now ? C.ink : "#CDB8A4" }}>{ok ? "✓" : `${i + 1}`}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[s.rowH, { fontSize: 15 }, now && { color: C.accent }]}>{st.title}{now ? "（いまここ）" : ""}</Text>
+                      <Text style={[s.rowB, { fontSize: 13 }]}>{st.how}</Text>
+                    </View>
+                  </View>
+                );
+              })}
+              <Text style={[s.rowB, { marginTop: 6 }]}>
+                いま：{STAGES[pet.stage].label}
+                {(() => {
+                  const n = nextStage(pet);
+                  return n ? `（「${n.label}」まで あと${n.days.toFixed(1)}日）` : "";
+                })()}
+              </Text>
+            </View>
+            <View style={{ flexDirection: "row", gap: 10, paddingBottom: 10 }}>
+              <Button
+                label="次の段階へ"
+                style={{ flex: 1 }}
+                disabled={pet.stage >= 3}
+                onPress={() => {
+                  setPet((p) => skipToNextStage(p));
+                  // 変化を反映してから戻る（同時にすると、戻る画面の描き直しと重なって重くなる）
+                  setTimeout(() => (router.canGoBack() ? router.back() : router.replace("/home")), 300);
+                }}
+              />
+            </View>
+            <View style={{ flexDirection: "row", gap: 10, paddingBottom: 10 }}>
               <Button kind="ghost" label="+6時間" style={{ flex: 1 }} onPress={() => setPet((p) => skipTime(p, 6))} />
-              <Button kind="ghost" label="+3日" style={{ flex: 1 }} onPress={() => setPet((p) => skipTime(p, 72))} />
+              <Button kind="ghost" label="+1日" style={{ flex: 1 }} onPress={() => setPet((p) => skipTime(p, 24))} />
+            </View>
+            <View style={{ paddingBottom: 12 }}>
+              {confirmEval ? (
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <Button kind="ghost" label="やめる" style={{ flex: 1 }} onPress={() => setConfirmEval(false)} />
+                  <Button label="消して最初から" style={{ flex: 1, backgroundColor: C.accentDark }} onPress={reset} />
+                </View>
+              ) : (
+                <Button kind="ghost" label="最初からやりなおす" onPress={() => setConfirmEval(true)} />
+              )}
             </View>
           </Card>
         </>

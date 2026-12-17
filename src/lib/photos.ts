@@ -7,7 +7,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { File, Paths } from "expo-file-system";
 import { Platform } from "react-native";
 
-export type Photo = { id: string; at: number; uri: string };
+/** tag：成長の記録は "growth:<段階>:before|after"。ふつうの写真は付けない */
+export type Photo = { id: string; at: number; uri: string; tag?: string };
 
 const KEY = "wanchicchi/photos/v1";
 const MAX = Platform.OS === "web" ? 12 : 200;
@@ -23,17 +24,19 @@ export async function loadPhotos(): Promise<Photo[]> {
 }
 
 /** 撮った画像（ブラウザは data URI、アプリは一時ファイルの URI）を保存する */
-export async function savePhoto(uri: string, at = Date.now()): Promise<Photo[]> {
-  const id = `${at}`;
+export async function savePhoto(uri: string, at = Date.now(), tag?: string): Promise<Photo[]> {
+  const id = `${at}${tag ? `-${tag.replace(/[^a-z0-9]/gi, "")}` : ""}`;
   let kept = uri;
   if (Platform.OS !== "web" && !uri.startsWith("data:")) {
     const dest = new File(Paths.document, `photo-${id}.jpg`);
     new File(uri).copy(dest);
     kept = dest.uri;
   }
-  const list = [{ id, at, uri: kept }, ...(await loadPhotos())];
-  const removed = list.slice(MAX);
-  const next = list.slice(0, MAX);
+  const list: Photo[] = [{ id, at, uri: kept, ...(tag ? { tag } : {}) }, ...(await loadPhotos()).filter((p) => !tag || p.tag !== tag)];
+  // 成長の記録は消さない。ふつうの写真だけ、古いものから減らす
+  const plain = list.filter((p) => !p.tag);
+  const removed = plain.slice(MAX);
+  const next = list.filter((p) => !removed.includes(p));
   await write(next);
   removed.forEach(removeFile);
   return next;
@@ -57,7 +60,12 @@ async function write(list: Photo[]) {
     await AsyncStorage.setItem(KEY, JSON.stringify(list));
   } catch {
     // ブラウザの保存容量があふれたら、古いものから減らして入れ直す
-    if (list.length > 1) await write(list.slice(0, Math.ceil(list.length / 2)));
+    const plain = list.filter((p) => !p.tag);
+    if (plain.length > 0) {
+      const drop = new Set(plain.slice(Math.ceil(plain.length / 2)).map((p) => p.id));
+      if (!drop.size) drop.add(plain[0].id);
+      await write(list.filter((p) => !drop.has(p.id)));
+    }
   }
 }
 

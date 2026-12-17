@@ -61,6 +61,12 @@ export type Pet = {
   souvenirs: Record<string, number>;
   /** 身につけているもの（src/lib/outfits.ts の id） */
   outfit: { collar: string | null; bandana: string | null };
+  /** 成長の瞬間（起きたら大きくなっている演出）を見せ終えた段階 */
+  grownSeen: Stage;
+  /** おとなになった日に決まる性格（src/lib/personality.ts の id）。それまでは null */
+  personality: "amaenbo" | "yancha" | "ottori" | "orikou" | null;
+  /** 背くらべ：毎週の肩の高さ（cm） */
+  heights: { at: number; day: number; cm: number }[];
 };
 
 export type Counts = { feed: number; play: number; pet: number; bath: number; walk: number; treat: number };

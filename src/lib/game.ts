@@ -1,5 +1,7 @@
-import { MILESTONES } from "./milestones";
+import { dayNumber, MILESTONES } from "./milestones";
 import { findSouvenir, type Souvenir } from "./souvenirs";
+import { decidePersonality, PERSONALITIES } from "./personality";
+import { heightCm, STAGE_DAYS } from "../three/growth";
 import type { DogTraits, Mood, Pet, Stage, Stats } from "./types";
 
 const HOUR = 3600_000;
@@ -7,10 +9,10 @@ const DAY = 24 * HOUR;
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
 
 export const STAGES: { label: string; fromDay: number }[] = [
-  { label: "あかちゃん", fromDay: 0 },
-  { label: "子犬", fromDay: 2 },
-  { label: "やんちゃ期", fromDay: 7 },
-  { label: "おとな", fromDay: 21 },
+  { label: "あかちゃん", fromDay: STAGE_DAYS[0] },
+  { label: "子犬", fromDay: STAGE_DAYS[1] },
+  { label: "やんちゃ期", fromDay: STAGE_DAYS[2] },
+  { label: "おとな", fromDay: STAGE_DAYS[3] },
 ];
 
 /** 現在時刻（開発用の時間スキップを含む） */
@@ -71,6 +73,9 @@ export function createPet(name: string, traits: DogTraits, photo: string | null,
     tricks: {},
     souvenirs: {},
     outfit: { collar: "collar-red", bandana: null },
+    grownSeen: 0,
+    personality: null,
+    heights: [{ at: now, day: 1, cm: heightCm(0) }],
   };
 }
 
@@ -103,6 +108,10 @@ export function migrate(raw: unknown): Pet | null {
     tricks: p.tricks ?? {},
     souvenirs: p.souvenirs ?? {},
     outfit: p.outfit ?? { collar: "collar-red", bandana: null },
+    // 前の版から続けている子は、もう見た段階の演出をくり返さない
+    grownSeen: p.grownSeen ?? (p.stage as Stage) ?? 0,
+    personality: p.personality ?? null,
+    heights: p.heights ?? [],
   };
 }
 
@@ -110,7 +119,7 @@ export function migrate(raw: unknown): Pet | null {
 export function checkMilestones(pet: Pet, now = nowFor(pet)): Pet {
   const got = MILESTONES.filter((m) => !pet.milestones.includes(m.id) && m.done(pet, now));
   if (!got.length) return pet;
-  let next: Pet = { ...pet, milestones: [...pet.milestones, ...got.map((m) => m.id)], celebrate: [...pet.celebrate, ...got.map((m) => m.id)] };
+  let next: Pet = { ...pet, milestones: [...pet.milestones, ...got.map((m) => m.id)], celebrate: [...pet.celebrate, ...got.filter((m) => !m.id.startsWith("stage")).map((m) => m.id)] };
   for (const m of got) next = log(next, now, m.text(pet.name));
   return next;
 }
@@ -138,9 +147,9 @@ export function visit(pet: Pet, now = nowFor(pet)): Pet {
  */
 export function tick(pet: Pet, now = nowFor(pet)): Pet {
   // 端末の時計が戻された場合は、その時刻から数え直す
-  if (now < pet.lastTick) return { ...pet, lastTick: now };
+  if (now < pet.lastTick) return grow({ ...pet, lastTick: now }, now);
   const hours = Math.min(48, (now - pet.lastTick) / HOUR);
-  if (hours < 1 / 60) return pet;
+  if (hours < 1 / 60) return grow(pet, now);
   // 1時間ずつ進めて、昼と夜で減り方を変える（夜は眠っているのでゆっくり減り、げんきが回復する）
   const stats: Stats = { ...pet.stats };
   let napping = pet.sleeping;
@@ -158,12 +167,57 @@ export function tick(pet: Pet, now = nowFor(pet)): Pet {
   let next: Pet = { ...pet, stats, lastTick: now, sleeping: napping };
   if (next.sleeping === false && pet.sleeping) next = log(next, now, `${pet.name}がおひるねから起きた。のびーっ。`);
 
-  // 成長チェック
-  const stage = stageFor(ageDays(next, now));
+  return grow(next, now);
+}
+
+/**
+ * 成長：段階を上げる、おとなになった日に性格を決める、背くらべの印を毎週つける。
+ * 時間を何日ぶんまとめて進めても、1回で正しい状態になる。
+ */
+export function grow(pet: Pet, now = nowFor(pet)): Pet {
+  let next = pet;
+  const age = ageDays(next, now);
+  const stage = stageFor(age);
   if (stage > next.stage) {
-    next = log({ ...next, stage }, now, `${pet.name}が「${STAGES[stage].label}」になった！ 少し大きくなったね。`);
+    next = log({ ...next, stage }, now, `${pet.name}が「${STAGES[stage].label}」になった！ ぐっと大きくなったね。`);
+  }
+  if (next.stage >= 3 && !next.personality) {
+    const id = decidePersonality(next);
+    next = log({ ...next, personality: id }, now, `${pet.name}は「${PERSONALITIES[id].label}」な子に育った（${PERSONALITIES[id].why}）。`);
+  }
+  // 背くらべ：うちに来て1日目・8日目・15日目…に印をつける（成長をとめている間は、つけない）
+  if (!next.growthPaused) {
+    const day = dayNumber(next, now);
+    const weeks = Math.floor((day - 1) / 7);
+    const have = next.heights.length;
+    if (weeks + 1 > have) {
+      const marks = [...next.heights];
+      for (let w = have; w <= weeks; w++) {
+        const at = next.adoptedAt + w * 7 * DAY;
+        const ageThen = age - (now - at) / DAY;
+        marks.push({ at, day: w * 7 + 1, cm: heightCm(Math.max(0, ageThen)) });
+      }
+      next = { ...next, heights: marks };
+    }
   }
   return checkMilestones(next, now);
+}
+
+
+/** 次の段階と、そこまでの日数。おとななら null */
+export function nextStage(pet: Pet, now = nowFor(pet)): { stage: Stage; label: string; days: number } | null {
+  const s = pet.stage;
+  if (s >= 3) return null;
+  const to = (s + 1) as Stage;
+  return { stage: to, label: STAGES[to].label, days: Math.max(0, STAGES[to].fromDay - ageDays(pet, now)) };
+}
+
+/** 評価用：次の段階になるまで時間を進める */
+export function skipToNextStage(pet: Pet): Pet {
+  const n = nextStage(pet);
+  if (!n) return pet;
+  const p = pet.growthPaused ? setGrowthPaused(pet, false) : pet;
+  return skipTime(p, n.days * 24 + 0.25);
 }
 
 export function moodOf(pet: Pet, now = nowFor(pet)): Mood {
@@ -277,6 +331,8 @@ export function idleLine(pet: Pet, mood: Mood) {
   if (hunger < 25) return "おなかすいたよ〜";
   if (clean < 15) return "なんだかかゆい…";
   if (mood === "sad") return pick(["さみしかったよ", "あそんでほしいな…"]);
+  // おとなは性格のセリフがまじる
+  if (pet.personality && Math.random() < 0.5) return pick(PERSONALITIES[pet.personality].lines);
   if (mood === "happy") return pick(["だいすき！", "きょうもいい日！", `${n}だよ！`, "わんっ！"]);
   return pick(["わん", "なにしてあそぶ？", "くんくん"]);
 }

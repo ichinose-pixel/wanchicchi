@@ -4,6 +4,8 @@
     python3 -I scripts/dog3d/rig.py -- <入力.glb> <出力.glb> [設定.json]
 
 設定（JSON、省略可）で犬ごとの骨の位置を調整できる。既定値は柴犬の子犬（scripts/dog3d/shiba.json）。
+段階ごとの設定（おとなは shiba_adult.json、全長 0.70m）は scripts/dog3d/stage_cfg.py で作る。
+骨の名前と動きはどの段階も同じなので、アプリのふるまい（src/three/brain.ts）は共通。
 
 出力に入る動き（src/three/brain.ts の Clip と同じ名前）:
     idle walk run sit lie sleep eat wag shake

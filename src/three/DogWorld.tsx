@@ -12,9 +12,10 @@ import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { Mood } from "../lib/types";
-import { command, createBrain, dist, ROOM, setMood, setSize, step, type BrainEvent, type BrainState, type Clip, type Command, type Vec } from "./brain";
+import { command, createBrain, dist, ROOM, setMood, setSize, setTraits, step, type BrainEvent, type BrainState, type Clip, type Command, type Personality, type Trick, type Vec } from "./brain";
 import { useGltf } from "./load";
-import { ADULT_SHAPE, growth } from "./models";
+import { ADULT_SHAPE, growth, type DogModel } from "./models";
+import type { Stage } from "../lib/types";
 import { addFur, type FurOptions } from "./fur";
 import { food, Room } from "./Room";
 import { blobShadow, tennisBall } from "./textures";
@@ -27,7 +28,14 @@ type Outfit = { collar: string | null; bandana: string | null };
 export type WorldCommand = { n: number; c: Command };
 
 type Props = {
-  model: number;
+  /** 使うモデル（段階ごとに差し替わる。src/three/models.ts） */
+  model: DogModel;
+  /** 成長の段階・おとなの性格・覚えた芸（ふるまいが変わる） */
+  stage: Stage;
+  personality?: Personality | null;
+  known?: Trick[];
+  /** ふるまいの中で起きたこと（呼んでも来なかった、芸を見せに来た など） */
+  onEvent?: (e: BrainEvent) => void;
   /** うちに来てからの日齢（成長に使う） */
   ageDays: number;
   mood: Mood;
@@ -39,17 +47,26 @@ type Props = {
   outfit?: Outfit;
   /** 写真を撮る関数を受け取る（撮影モード） */
   onCapture?: (capture: Capture) => void;
+  /** 犬が部屋に出てきたら（モデルの読み込みが終わったら）1回呼ぶ */
+  onReady?: () => void;
 };
 
-export function DogWorld({ model, ageDays, mood, cmd, onPet, onError, outfit, onCapture }: Props) {
-  const gltf = useGltf(model, onError);
+export function DogWorld({ model, ageDays, mood, cmd, onPet, onError, outfit, onCapture, onReady, stage, personality = null, known = [], onEvent }: Props) {
+  const gltf = useGltf(model.src, onError);
+  // ふるまいはモデルを差し替えても続く（眠っている間に差し替えるので、起きても同じ場所にいる）
+  const brain = useRef<BrainState>(createBrain(mood, growth(ageDays).size, { stage, personality, known }));
+  const knownKey = known.join(",");
+  useEffect(() => {
+    brain.current = setTraits(brain.current, { stage, personality, known });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, personality, knownKey]);
   const night = mood === "sleeping" || mood === "sleepy";
   return (
     <Canvas
       shadows={{ type: THREE.VSMShadowMap }}
       dpr={[1, 2]}
       camera={{ position: [0, 0.8, 1.7], fov: 42, near: 0.05, far: 30 }}
-      gl={{ antialias: true, preserveDrawingBuffer: Platform.OS === "web" }}
+      gl={{ antialias: true }}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.0;
@@ -60,7 +77,7 @@ export function DogWorld({ model, ageDays, mood, cmd, onPet, onError, outfit, on
       <Environment night={night} />
       <Lights night={night} />
       <Room night={night} />
-      {gltf ? <World gltf={gltf} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} outfit={outfit} /> : null}
+      {gltf ? <World gltf={gltf} spec={model} brain={brain} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} outfit={outfit} onEvent={onEvent} onReady={onReady} /> : null}
       {onCapture ? <Camera onCapture={onCapture} /> : null}
     </Canvas>
   );
@@ -112,7 +129,8 @@ function Environment({ night }: { night: boolean }) {
 function Lights({ night }: { night: boolean }) {
   return (
     <>
-      <hemisphereLight args={[night ? "#8EA2E0" : "#FFF6EA", night ? "#3A2E28" : "#9C7656", night ? 0.75 : 0.9]} />
+      {/* args を変えると光が作り直され、全部の材質の描き方を作り直すことになる（重い）ので、値だけ変える */}
+      <hemisphereLight color={night ? "#8EA2E0" : "#FFF6EA"} groundColor={night ? "#3A2E28" : "#9C7656"} intensity={night ? 0.75 : 0.9} />
       {/* 主な光（左上手前から。影を落とす） */}
       <directionalLight
         castShadow
@@ -147,13 +165,29 @@ const PAWS = ["handL", "handR", "footL", "footR"];
 
 type Bones = Record<"head" | "neck" | "spine" | "chest" | "forearmL" | "forearmR" | "handL" | "handR" | "shinL" | "shinR" | "footL" | "footR", THREE.Bone | undefined>;
 
-function World({ gltf, ageDays, mood, cmd, onPet, outfit }: { gltf: GLTF; ageDays: number; mood: Mood; cmd: WorldCommand | null; onPet: () => void; outfit?: Outfit }) {
+type WorldProps = {
+  gltf: GLTF;
+  spec: DogModel;
+  brain: React.RefObject<BrainState>;
+  ageDays: number;
+  mood: Mood;
+  cmd: WorldCommand | null;
+  onPet: () => void;
+  outfit?: Outfit;
+  onEvent?: (e: BrainEvent) => void;
+  onReady?: () => void;
+};
+
+function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, outfit, onEvent, onReady }: WorldProps) {
   const dog = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const ball = useRef<THREE.Mesh>(null);
+  const slipper = useRef<THREE.Group>(null);
   const shadow = useRef<THREE.Mesh>(null);
-  const { size, adult } = growth(ageDays);
-  const brain = useRef<BrainState>(createBrain(mood, size));
+  const holder = useRef<THREE.Group>(null);
+  // 見た目の日齢。日齢が大きく変わったら（成長の瞬間）、1〜2秒かけて大きくなる
+  const shown = useRef(ageDays);
+  const { size } = growth(ageDays);
   const { camera } = useThree();
 
   const model = useMemo(() => {
@@ -181,7 +215,7 @@ function World({ gltf, ageDays, mood, cmd, onPet, outfit }: { gltf: GLTF; ageDay
     });
     const bodies: THREE.SkinnedMesh[] = [];
     m.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && bodies.push(o as THREE.SkinnedMesh));
-    const shells = bodies.flatMap((b) => addFur(b, FUR));
+    const shells = bodies.flatMap((b) => addFur(b, { ...FUR, scale: spec.length / 0.42 }));
     m.userData.shells = shells;
     return m;
   }, [gltf]);
@@ -214,10 +248,12 @@ function World({ gltf, ageDays, mood, cmd, onPet, outfit }: { gltf: GLTF; ageDay
 
   useEffect(() => {
     brain.current = setMood(brain.current, mood);
-  }, [mood]);
+  }, [mood, brain]);
+
   useEffect(() => {
-    brain.current = setSize(brain.current, size);
-  }, [size]);
+    onReady?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!cmd) return;
@@ -236,6 +272,7 @@ function World({ gltf, ageDays, mood, cmd, onPet, outfit }: { gltf: GLTF; ageDay
       ballState.current = { mode: "floor", at: { x: b.pos.x + Math.sin(b.yaw) * 0.3 * size, z: b.pos.z + Math.cos(b.yaw) * 0.3 * size } };
     }
     if (e === "bubbles") setBubbles((n) => n + 1);
+    onEvent?.(e);
   };
 
   const tmp = useMemo(() => ({ v: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0) }), []);
@@ -255,6 +292,14 @@ function World({ gltf, ageDays, mood, cmd, onPet, outfit }: { gltf: GLTF; ageDay
   });
   useFrame((_, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1);
+    // 見た目の日齢を本当の日齢へ近づける（ふだんは一瞬、成長の瞬間は 1〜2秒）
+    shown.current += (ageDays - shown.current) * Math.min(1, dt * 2.2);
+    if (Math.abs(ageDays - shown.current) < 1e-3) shown.current = ageDays;
+    const { size, adult: adultNow } = growth(shown.current);
+    // このモデルの体つきからの差（おとなのモデルで若い姿を出すときはマイナス）
+    const adult = THREE.MathUtils.clamp((adultNow - spec.adult) / (spec.adult < 1 ? 1 - spec.adult : 1), -0.6, 1);
+    holder.current?.scale.setScalar((size * 0.42) / spec.length);
+    if (Math.abs(brain.current.size - size) > 0.005) brain.current = setSize(brain.current, size);
     const r = step(brain.current, dt);
     brain.current = r.b;
     r.events.forEach(handle);
@@ -294,6 +339,9 @@ function World({ gltf, ageDays, mood, cmd, onPet, outfit }: { gltf: GLTF; ageDay
     const turn = THREE.MathUtils.clamp(off, -0.9, 0.9) * L.amount;
     rotateWorld(bones.neck, tmp.up, turn * 0.45, tmp);
     rotateWorld(bones.head, tmp.up, turn * 0.55, tmp);
+    // 首をかしげる（頭の骨は前向きが +Y なので、Y まわりに回すと首をかしげる）
+    const tiltLeft = b.fx.tilt - b.t;
+    if (tiltLeft > 0 && bones.head) bones.head.rotateY(0.42 * Math.min(1, tiltLeft * 3, (1.6 - tiltLeft) * 4 + 0.2));
 
     // 足を伸ばしたぶん、床にめり込まないよう持ち上げる
     model.updateMatrixWorld(true);
@@ -309,6 +357,22 @@ function World({ gltf, ageDays, mood, cmd, onPet, outfit }: { gltf: GLTF; ageDay
       dog.current.position.set(b.pos.x, floorY, b.pos.z);
       dog.current.rotation.y = b.yaw;
       body.current.position.y = L.lift * size;
+      // よろける（あかちゃん）
+      const wob = b.fx.wobble - b.t;
+      body.current.rotation.z = wob > 0 ? Math.sin(wob * 16) * 0.14 * Math.min(1, wob * 2) : 0;
+    }
+    // スリッパ（くわえているときは口もと）
+    if (slipper.current) {
+      if (b.carrying && bones.head) {
+        bones.head.getWorldPosition(tmp.v);
+        bones.head.getWorldQuaternion(tmp.q);
+        const fwd = new THREE.Vector3(0, 1, 0).applyQuaternion(tmp.q).multiplyScalar(0.08 * size);
+        slipper.current.position.copy(tmp.v).add(fwd).add(new THREE.Vector3(0, -0.045 * size, 0));
+        slipper.current.rotation.set(0.5, b.yaw + Math.PI / 2, 0);
+      } else {
+        slipper.current.position.set(b.slipper.x, 0, b.slipper.z);
+        slipper.current.rotation.set(0, 0.7, 0);
+      }
     }
     if (shadow.current) {
       const s = b.clip === "lie" || b.clip === "sleep" ? 1.15 : 1;
@@ -371,7 +435,9 @@ function World({ gltf, ageDays, mood, cmd, onPet, outfit }: { gltf: GLTF; ageDay
           <meshBasicMaterial map={blobShadow()} transparent opacity={0.45} depthWrite={false} toneMapped={false} />
         </mesh>
         <group ref={body}>
-          <primitive object={model} scale={size} />
+          <group ref={holder}>
+            <primitive object={model} />
+          </group>
         </group>
         {/* なでる判定（体より少し大きめの透明な箱） */}
         <mesh position={[0, 0.2 * size, 0]} onPointerDown={tapDog} visible={false}>
@@ -379,6 +445,7 @@ function World({ gltf, ageDays, mood, cmd, onPet, outfit }: { gltf: GLTF; ageDay
           <meshBasicMaterial />
         </mesh>
       </group>
+      <Slipper ref={slipper} />
       <mesh ref={ball} castShadow>
         <sphereGeometry args={[BALL_R, 32, 20]} />
         <meshStandardMaterial map={ballTex} roughness={0.95} />
@@ -448,6 +515,24 @@ function Bubbles({ brain, size }: { brain: React.RefObject<BrainState>; size: nu
           <meshPhysicalMaterial color="#FFFFFF" transparent opacity={0.35} roughness={0.05} metalness={0} iridescence={1} iridescenceIOR={1.3} envMapIntensity={1.5} depthWrite={false} />
         </mesh>
       ))}
+    </group>
+  );
+}
+
+/** 玄関のスリッパ（やんちゃ期の子がくわえて逃げる） */
+function Slipper({ ref }: { ref: React.Ref<THREE.Group> }) {
+  return (
+    <group ref={ref}>
+      {/* 底 */}
+      <mesh position={[0, 0.008, 0]} castShadow receiveShadow scale={[0.05, 0.008, 0.12]}>
+        <sphereGeometry args={[1, 20, 10]} />
+        <meshStandardMaterial color="#8E7B6A" roughness={0.9} />
+      </mesh>
+      {/* 甲（ふわふわの布） */}
+      <mesh position={[0, 0.018, 0.04]} castShadow scale={[0.048, 0.022, 0.06]}>
+        <sphereGeometry args={[1, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+        <meshStandardMaterial color="#F2B8C6" roughness={1} />
+      </mesh>
     </group>
   );
 }

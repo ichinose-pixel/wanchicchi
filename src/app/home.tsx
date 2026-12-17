@@ -1,5 +1,5 @@
 import * as Haptics from "expo-haptics";
-import { Redirect, router } from "expo-router";
+import { Redirect, router, useIsFocused } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -7,7 +7,12 @@ import { ActionIcon } from "../components/Icons";
 import { PhotoStage } from "../components/PhotoStage";
 import { Puppy } from "../components/Puppy";
 import { Button, StatBar } from "../components/ui";
-import { act, ageDays, clearCelebration, idleLine, markSeen, moodOf, nowFor, STAGES, treatsLeft, type ActionId } from "../lib/game";
+import { act, ageDays, clearCelebration, idleLine, markSeen, moodOf, nextStage, nowFor, STAGES, treatsLeft, type ActionId } from "../lib/game";
+import { GrowthModal, type GrowthShow } from "../components/GrowthModal";
+import { PERSONALITIES } from "../lib/personality";
+import { capToStage, heightCm } from "../three/growth";
+import type { BrainEvent, Trick } from "../three/brain";
+import type { Stage } from "../lib/types";
 import { dayNumber, milestoneById } from "../lib/milestones";
 import { requestPermission } from "../lib/notify";
 import { useSettings } from "../lib/settings";
@@ -39,6 +44,12 @@ const native = Platform.OS !== "web";
 
 export default function Home() {
   const { ready, pet, setPet } = usePet();
+  const focused = useIsFocused();
+  // 3D の犬が出てきたか（成長の瞬間は、犬が見えてから始める）
+  const [worldReady, setWorldReady] = useState(false);
+  useEffect(() => {
+    if (!focused) setWorldReady(false);
+  }, [focused]);
   const { settings, update } = useSettings();
   const [say, setSay] = useState<string>("");
   const [hearts, setHearts] = useState<number[]>([]);
@@ -56,15 +67,84 @@ export default function Home() {
   const capture = useRef<Capture | null>(null);
   const onCapture = useCallback((c: Capture) => (capture.current = c), []);
   const [flash, setFlash] = useState(0);
+  // 成長の瞬間：sleep（前の姿で眠っている）→ wake（起きてのび。ここで大きくなる）→ 見せ終わり
+  const [growing, setGrowing] = useState<{ phase: "sleep" | "wake"; from: Stage; to: Stage; before: string | null } | null>(null);
+  const [growShow, setGrowShow] = useState<GrowthShow | null>(null);
+  const growTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const mood = pet ? moodOf(pet) : "normal";
   const petRef = useRef(pet);
   petRef.current = pet;
 
   const photo = !!pet && hasPhotos(pet.dogId);
-  const model = pet ? modelFor(pet.dogId) : null;
+  // 成長の瞬間を見せるまでは、前の段階の姿（モデルと大きさ）のまま
+  const pendingGrow = !!pet && pet.stage > pet.grownSeen;
+  const shownStage: Stage = pet ? (growing ? (growing.phase === "sleep" ? growing.from : growing.to) : pendingGrow ? pet.grownSeen : pet.stage) : 0;
+  const model = pet ? modelFor(pet.dogId, shownStage) : null;
   const show3d = !!model && view3d && !failed3d;
   const shot = pet && photo && !show3d ? pickShot(pet.dogId!, pet.stage, actionScene ?? sceneForMood(mood)) : null;
+
+  // 成長の瞬間を始める（3Dのときは演出。写真やイラストのときはお祝いだけ）
+  useEffect(() => {
+    if (!pet || !focused || !pendingGrow || growing || growShow || pet.celebrate.length) return;
+    if (show3d && !worldReady) return;
+    const from = pet.grownSeen;
+    const to = pet.stage;
+    const age = ageDays(pet);
+    const cm = { cmFrom: heightCm(capToStage(age, from)), cmTo: heightCm(age) };
+    if (!show3d) {
+      setGrowShow({ from, to, before: null, after: null, ...cm });
+      return;
+    }
+    if (pet.sleeping) setPet((p) => ({ ...p, sleeping: false }));
+    setGrowing({ phase: "sleep", from, to, before: null });
+    send({ type: "sleep", now: true });
+    speak("すやすや…（なんだか様子が…？）", 3400);
+    const T = growTimers.current;
+    T.push(
+      setTimeout(async () => {
+        const before = (await capture.current?.()) ?? null;
+        setGrowing((g) => (g ? { ...g, before } : g));
+      }, 1800),
+    );
+    T.push(
+      setTimeout(() => {
+        setGrowing((g) => (g ? { ...g, phase: "wake" } : g));
+        send({ type: "stretch" });
+        speak("ふわぁ…のびーっ！", 3000);
+        if (native && settings.haptics) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }, 3600),
+    );
+    T.push(
+      setTimeout(async () => {
+        const after = (await capture.current?.()) ?? null;
+        setGrowing((g) => {
+          if (g) setGrowShow({ from: g.from, to: g.to, before: g.before, after, ...cm });
+          return g;
+        });
+      }, 7200),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingGrow, focused, worldReady, pet?.celebrate.length, show3d, !!growShow]);
+  useEffect(() => () => growTimers.current.forEach(clearTimeout), []);
+
+  const finishGrow = async () => {
+    const g = growShow;
+    if (!g || !pet) return;
+    const at = Date.now();
+    if (g.before) await savePhoto(g.before, at, `growth:${g.to}:before`).catch(() => {});
+    if (g.after) await savePhoto(g.after, at + 1, `growth:${g.to}:after`).catch(() => {});
+    setPet((p) => ({ ...p, grownSeen: Math.max(p.grownSeen, g.to) as Stage }));
+    setGrowShow(null);
+    setGrowing(null);
+  };
+
+  const onWorldEvent = useCallback((e: BrainEvent) => {
+    if (e === "ignoredCall") speak("…（知らんぷりして走っていった）", 2600);
+    if (e === "showOff") speak("みてて！", 1800);
+    if (e === "pickSlipper") speak("スリッパ、もらった！", 2000);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 見た写真をアルバムに入れる
   useEffect(() => {
@@ -164,6 +244,7 @@ export default function Home() {
   };
 
   const days = ageDays(pet);
+  const next = pet.growthPaused ? null : nextStage(pet);
   const together = dayNumber(pet, nowFor(pet));
   const treats = treatsLeft(pet);
   const celebrating = pet.celebrate.length ? milestoneById(pet.celebrate[0]) : undefined;
@@ -184,7 +265,7 @@ export default function Home() {
           <View style={{ flex: 1 }}>
             <Text style={s.name}>{pet.name}</Text>
             <Text style={s.meta}>
-              {STAGES[pet.stage].label}・うちに来て{together}日目{pet.growthPaused ? "・成長おやすみ中" : ""}
+              {STAGES[shownStage].label}・うちに来て{together}日目{pet.growthPaused ? "・成長おやすみ中" : ""}
             </Text>
           </View>
           <Pressable style={s.album} onPress={() => router.push("/album")} accessibilityRole="button" accessibilityLabel="思い出アルバム">
@@ -197,9 +278,24 @@ export default function Home() {
 
         {show3d && model ? (
           <View style={s.stage3d}>
-            <Safe3D onError={fail3d}>
-              <DogWorld model={model} ageDays={ageDays(pet)} mood={mood} cmd={worldCmd} onPet={() => run("pet")} onError={fail3d} outfit={pet.outfit} onCapture={onCapture} />
-            </Safe3D>
+            {/* 別の画面を開いている間は 3D を外す（電池の節約。戻ると描き直す） */}
+            {focused ? <Safe3D onError={fail3d}>
+              <DogWorld
+                model={model}
+                ageDays={growing?.phase === "wake" || !pendingGrow ? ageDays(pet) : capToStage(ageDays(pet), shownStage)}
+                stage={shownStage}
+                personality={pet.personality}
+                known={(Object.keys(pet.tricks) as Trick[]).filter((k) => (pet.tricks[k as keyof typeof pet.tricks] ?? 0) >= 4)}
+                mood={growing ? "normal" : mood}
+                cmd={worldCmd}
+                onPet={() => run("pet")}
+                onError={fail3d}
+                outfit={pet.outfit}
+                onCapture={onCapture}
+                onEvent={onWorldEvent}
+                onReady={() => setWorldReady(true)}
+              />
+            </Safe3D> : null}
             {say ? (
               <View style={s.bubble} pointerEvents="none">
                 <Text style={s.bubbleText}>{say}</Text>
@@ -323,14 +419,18 @@ export default function Home() {
           </Pressable>
         </View>
         <Text style={s.bond}>
-          なかよし度 {pet.bond}・年齢 {days.toFixed(1)}日
+          なかよし度 {pet.bond}
+          {next ? `・「${next.label}」まで あと${next.days < 1 ? `${Math.max(1, Math.round(next.days * 24))}時間` : `${Math.ceil(next.days)}日`}` : ""}
+          {pet.personality && !pendingGrow ? `・性格「${PERSONALITIES[pet.personality].label}」` : ""}
         </Text>
       </ScrollView>
 
       <TrickSheet pet={pet} days={days} visible={sheet === "trick" && !celebrating} onClose={() => setSheet(null)} onTry={tryTrick} />
       <OutfitSheet pet={pet} visible={sheet === "outfit" && !celebrating} onClose={() => setSheet(null)} onPick={(kind, id) => setPet((p) => ({ ...p, outfit: { ...p.outfit, [kind]: id } }))} />
 
-      <Modal visible={!!celebrating} transparent animationType="fade" onRequestClose={() => celebrating && setPet((p) => clearCelebration(p, celebrating.id))}>
+      <GrowthModal pet={pet} show={growShow} onClose={finishGrow} />
+
+      <Modal visible={!!celebrating && !growShow} transparent animationType="fade" onRequestClose={() => celebrating && setPet((p) => clearCelebration(p, celebrating.id))}>
         <View style={s.modalBack}>
           {celebrating ? (
             <View style={s.modal} accessibilityViewIsModal>

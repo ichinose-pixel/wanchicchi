@@ -4,6 +4,7 @@ import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View }
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Puppy } from "../components/Puppy";
 import { moodOf, STAGES } from "../lib/game";
+import type { Stage } from "../lib/types";
 import { MILESTONES } from "../lib/milestones";
 import { usePet } from "../lib/store";
 import { C } from "../lib/theme";
@@ -24,6 +25,10 @@ export default function Album() {
   useEffect(() => {
     loadPhotos().then(setPhotos).catch(() => {});
   }, []);
+  const mine = photos.filter((p) => !p.tag);
+  const grow = ([1, 2, 3] as Stage[])
+    .map((st) => ({ st, before: photos.find((p) => p.tag === `growth:${st}:before`), after: photos.find((p) => p.tag === `growth:${st}:after`) }))
+    .filter((g) => g.before || g.after);
   const remove = (p: Photo) => {
     const go = () => deletePhoto(p.id).then((list) => (setPhotos(list), setBig(null)));
     if (Platform.OS === "web") {
@@ -54,10 +59,37 @@ export default function Album() {
         </Pressable>
         <Text style={s.h1}>{pet.name}のアルバム</Text>
 
-        <Text style={s.h2}>撮った写真 {photos.length ? `（${photos.length}枚）` : ""}</Text>
-        {photos.length ? (
+        <Text style={s.h2}>成長の記録</Text>
+        {grow.length ? (
+          <View style={{ gap: 10 }}>
+            {grow.map((g) => (
+              <View key={g.st} style={s.growRow}>
+                {[g.before, g.after].map((p, i) =>
+                  p ? (
+                    <Pressable key={p.id} style={{ flex: 1, gap: 4 }} onPress={() => setBig(p)} accessibilityRole="button">
+                      <View style={[s.cellImg, { aspectRatio: 1 }]}>
+                        <Image source={{ uri: p.uri }} style={s.cellPhoto} resizeMode="cover" />
+                      </View>
+                      <Text style={s.cellText}>{i === 0 ? STAGES[(g.st - 1) as Stage].label : `${STAGES[g.st].label}（${fmt(p.at)}）`}</Text>
+                    </Pressable>
+                  ) : (
+                    <View key={i} style={{ flex: 1 }} />
+                  ),
+                )}
+              </View>
+            ))}
+          </View>
+        ) : (
+          <Text style={s.rowB}>大きくなった日に、前の姿といまの姿が並んで入ります。</Text>
+        )}
+
+        <Text style={s.h2}>背くらべ</Text>
+        <Pillar marks={pet.heights} />
+
+        <Text style={s.h2}>撮った写真 {mine.length ? `（${mine.length}枚）` : ""}</Text>
+        {mine.length ? (
           <View style={s.grid}>
-            {photos.map((p) => (
+            {mine.map((p) => (
               <Pressable key={p.id} style={s.cell} onPress={() => setBig(p)} accessibilityRole="button" accessibilityLabel={`${fmt(p.at)}の写真`}>
                 <View style={[s.cellImg, { aspectRatio: 1 }]}>
                   <Image source={{ uri: p.uri }} style={s.cellPhoto} resizeMode="cover" />
@@ -185,7 +217,42 @@ export default function Album() {
   );
 }
 
+/** 柱の背くらべ：毎週の肩の高さに印をつける */
+function Pillar({ marks }: { marks: { at: number; day: number; cm: number }[] }) {
+  const H = 260;
+  const top = 45; // cm（柱のいちばん上）
+  const y = (cm: number) => H - (cm / top) * H;
+  return (
+    <View style={s.pillarWrap}>
+      <View style={[s.pillar, { height: H }]}>
+        {[10, 20, 30, 40].map((cm) => (
+          <View key={cm} style={[s.tick, { top: y(cm) }]}>
+            <Text style={s.tickText}>{cm}</Text>
+          </View>
+        ))}
+        {marks.map((m, i) => (
+          <View key={m.day} style={[s.mark, { top: y(m.cm) - 1 }]}>
+            <View style={s.markLine} />
+            <Text style={[s.markText, { marginTop: i % 2 ? 2 : -14 }]} numberOfLines={1}>
+              {m.day}日目 {m.cm}cm
+            </Text>
+          </View>
+        ))}
+      </View>
+      <Text style={[s.rowB, { flex: 1 }]}>{marks.length ? `毎週、肩の高さを柱に書いています（いま ${marks[marks.length - 1].cm}cm）。` : "うちに来た日から、毎週ここに印がつきます。"}</Text>
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  growRow: { flexDirection: "row", gap: 10 },
+  pillarWrap: { flexDirection: "row", gap: 14, alignItems: "flex-end" },
+  pillar: { width: 150, backgroundColor: "#D9B48A", borderRadius: 8, borderWidth: 2, borderColor: "#B88A5C" },
+  tick: { position: "absolute", left: 0, flexDirection: "row", alignItems: "center" },
+  tickText: { fontSize: 10, color: "#8A6038", marginLeft: 4 },
+  mark: { position: "absolute", left: 22, right: 4 },
+  markLine: { height: 2, backgroundColor: "#5B3A1E", borderRadius: 1 },
+  markText: { fontSize: 10, fontWeight: "800", color: "#4A2E16" },
   root: { flex: 1, backgroundColor: C.bg },
   scroll: { padding: 20, paddingBottom: 48, gap: 14, maxWidth: 560, width: "100%", alignSelf: "center" },
   back: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },

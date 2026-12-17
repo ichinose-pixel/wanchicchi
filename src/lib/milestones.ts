@@ -2,7 +2,7 @@ import type { Pet } from "./types";
 
 const DAY = 86_400_000;
 
-/** うちに来てから何日目か（1日目から数える） */
+/** うちに来てから何日目か（1日目から数える。game.ts と同じ） */
 export const dayNumber = (pet: Pet, now: number) => Math.floor(Math.max(0, now - pet.adoptedAt) / DAY) + 1;
 
 export type Milestone = {

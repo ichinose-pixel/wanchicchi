@@ -11,4 +11,6 @@ export const APP_CONFIG = {
   supportUrl: "",
   /** 規約・ポリシーの制定日 */
   legalDate: "2026年12月17日",
+  /** 評価用の操作（時間を進める・次の段階へ）を設定画面に出す。製品版では false */
+  evalMode: true,
 };

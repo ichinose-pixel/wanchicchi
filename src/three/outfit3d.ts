@@ -1,16 +1,32 @@
 /**
  * 首輪とバンダナを3Dの犬に着せる。首の骨にくっつけるので、首を下げても一緒に動く。
- * 位置はモデルの座標（前が +z、上が +y、子犬の全長 0.42）で決めて、骨の座標に直す。
+ * 位置はモデルの座標（前が +z、上が +y）で、首の骨（付け根と先）から決める。
+ * 骨から決めるので、おとなのモデルなど全長や体つきが違うモデルでも首に合う。
  */
 import * as THREE from "three";
 import { outfitById } from "../lib/outfits";
 
-/** 首輪の位置（柴犬の子犬モデルで測った値：首の太さ、首の中心、首の向き） */
-const NECK = {
-  center: new THREE.Vector3(0.001, 0.241, 0.107),
-  axis: new THREE.Vector3(-0.13, 0.66, 0.74).normalize(),
-  radius: 0.079,
-};
+/** 柴犬の子犬モデルの首の骨の長さ。輪の太さなどはこれを基準に大きさをそろえる */
+const BASE_NECK = 0.0614;
+
+type Neck = { center: THREE.Vector3; axis: THREE.Vector3; radius: number; u: number };
+
+/**
+ * 首輪を巻く位置：首の骨の付け根から 3割ほど先、少し下（のど側）と前。
+ * 子犬モデルで測った位置（中心 0.001,0.241,0.107、太さ 0.079）と合うように比率を決めた。
+ */
+export function neckFrom(neckStart: THREE.Vector3, neckEnd: THREE.Vector3): Neck {
+  const dir = new THREE.Vector3().subVectors(neckEnd, neckStart);
+  const L = dir.length();
+  const axis = dir.clone().normalize();
+  const center = neckStart.clone().addScaledVector(dir, 0.3).add(new THREE.Vector3(0, -0.26 * L, 0.38 * L));
+  return { center, axis, radius: 1.29 * L, u: L / BASE_NECK };
+}
+
+/** 骨の付け根の位置（バインド時。頂点に bindMatrix をかけたのと同じ座標） */
+function bindPos(body: THREE.SkinnedMesh, i: number) {
+  return new THREE.Vector3().setFromMatrixPosition(body.skeleton.boneInverses[i].clone().invert());
+}
 
 export function dressUp(model: THREE.Object3D, outfit: { collar: string | null; bandana: string | null }): () => void {
   let skinned: THREE.SkinnedMesh | null = null;
@@ -22,8 +38,12 @@ export function dressUp(model: THREE.Object3D, outfit: { collar: string | null; 
   const idx = body.skeleton.bones.findIndex((b) => b.name === "neck");
   if (idx < 0) return () => {};
   const bone = body.skeleton.bones[idx];
-  // モデルの座標 → 首の骨の座標
-  const toBone = body.skeleton.boneInverses[idx].clone().multiply(body.bindMatrix);
+  const headIdx = body.skeleton.bones.findIndex((b) => b.name === "head");
+  if (headIdx < 0) return () => {};
+  const NECK = neckFrom(bindPos(body, idx), bindPos(body, headIdx));
+  const u = NECK.u;
+  // バインド時の座標（頂点 × bindMatrix）→ 首の骨の座標
+  const toBone = body.skeleton.boneInverses[idx].clone();
 
   const group = new THREE.Group();
   group.name = "outfit";
@@ -33,19 +53,19 @@ export function dressUp(model: THREE.Object3D, outfit: { collar: string | null; 
   const down = new THREE.Vector3().crossVectors(NECK.axis, new THREE.Vector3(1, 0, 0)).normalize();
 
   // 首の断面の形を、体の頂点から測る（円ではなく、毛の表面に沿った輪にする）
-  const prof = neckProfile(body, q);
+  const prof = neckProfile(body, q, NECK);
 
   const collar = outfitById(outfit.collar);
   if (collar) {
-    const ring = new THREE.Mesh(ringGeometry(prof, 0.004, 0.006, 0.0045), new THREE.MeshStandardMaterial({ color: collar.color, roughness: 0.55 }));
+    const ring = new THREE.Mesh(ringGeometry(prof, 0.004 * u, 0.006 * u, 0.0045 * u), new THREE.MeshStandardMaterial({ color: collar.color, roughness: 0.55 }));
     ring.quaternion.copy(q);
     ring.position.copy(NECK.center);
     ring.castShadow = true;
     group.add(ring);
     // 鈴またはタグ（あごの下）
     const front0 = prof.at(-Math.PI / 2);
-    const tag = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 16, 12), new THREE.MeshStandardMaterial({ color: collar.accent ?? "#D9D4C7", metalness: 0.9, roughness: 0.25 }));
-    tag.position.copy(NECK.center).addScaledVector(front, front0 + 0.012).addScaledVector(NECK.axis, -0.004);
+    const tag = new THREE.Mesh(new THREE.SphereGeometry(0.0085 * u, 16, 12), new THREE.MeshStandardMaterial({ color: collar.accent ?? "#D9D4C7", metalness: 0.9, roughness: 0.25 }));
+    tag.position.copy(NECK.center).addScaledVector(front, front0 + 0.012 * u).addScaledVector(NECK.axis, -0.004 * u);
     tag.castShadow = true;
     group.add(tag);
   }
@@ -53,19 +73,19 @@ export function dressUp(model: THREE.Object3D, outfit: { collar: string | null; 
   const bandana = outfitById(outfit.bandana);
   if (bandana) {
     // 首のまわりの帯 ＋ 胸の前に垂れる三角
-    const band = new THREE.Mesh(ringGeometry(prof, 0.003, 0.011, 0.002), new THREE.MeshStandardMaterial({ color: bandana.color, roughness: 0.9 }));
+    const band = new THREE.Mesh(ringGeometry(prof, 0.003 * u, 0.011 * u, 0.002 * u), new THREE.MeshStandardMaterial({ color: bandana.color, roughness: 0.9 }));
     band.quaternion.copy(q);
-    band.position.copy(NECK.center).addScaledVector(NECK.axis, -0.012);
+    band.position.copy(NECK.center).addScaledVector(NECK.axis, -0.012 * u);
     group.add(band);
-    const root = new THREE.Vector3().copy(NECK.center).addScaledVector(NECK.axis, -0.012).addScaledVector(front, prof.at(-Math.PI / 2) + 0.012);
+    const root = new THREE.Vector3().copy(NECK.center).addScaledVector(NECK.axis, -0.012 * u).addScaledVector(front, prof.at(-Math.PI / 2) + 0.012 * u);
     const side = new THREE.Vector3(1, 0, 0);
     const tri = new THREE.BufferGeometry();
-    const w = 0.07;
+    const w = 0.07 * u;
     const pts = [
-      root.clone().addScaledVector(side, -w).addScaledVector(front, -0.02),
-      root.clone().addScaledVector(side, w).addScaledVector(front, -0.02),
-      root.clone().addScaledVector(down, 0.075).addScaledVector(front, 0.018),
-      root.clone().addScaledVector(down, 0.03).addScaledVector(front, 0.014),
+      root.clone().addScaledVector(side, -w).addScaledVector(front, -0.02 * u),
+      root.clone().addScaledVector(side, w).addScaledVector(front, -0.02 * u),
+      root.clone().addScaledVector(down, 0.075 * u).addScaledVector(front, 0.018 * u),
+      root.clone().addScaledVector(down, 0.03 * u).addScaledVector(front, 0.014 * u),
     ];
     tri.setFromPoints([pts[0], pts[3], pts[2], pts[3], pts[1], pts[2], pts[0], pts[1], pts[3]]);
     tri.computeVertexNormals();
@@ -84,8 +104,8 @@ export function dressUp(model: THREE.Object3D, outfit: { collar: string | null; 
         [0.7, 0.45],
         [0.5, 0.8],
       ].forEach(([u, v]) => {
-        const p = pts[0].clone().lerp(pts[1], u).lerp(pts[2], v * 0.85).addScaledVector(n, 0.0015);
-        const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0055, 12), dotMat);
+        const p = pts[0].clone().lerp(pts[1], u).lerp(pts[2], v * 0.85).addScaledVector(n, 0.0015 * u);
+        const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0055 * u, 12), dotMat);
         dot.position.copy(p);
         dot.lookAt(p.clone().add(n));
         group.add(dot);
@@ -112,14 +132,14 @@ const BINS = 64;
  * 首輪の面（首の向きに垂直な面）で体を輪切りにして、角度ごとの表面までの距離を測る。
  * 角度 0 は首輪の面の +x（犬の左右）。
  */
-function neckProfile(body: THREE.SkinnedMesh, q: THREE.Quaternion): Profile {
+function neckProfile(body: THREE.SkinnedMesh, q: THREE.Quaternion, NECK: Neck): Profile {
   const pos = body.geometry.getAttribute("position");
   const inv = q.clone().invert();
   const v = new THREE.Vector3();
   const r = new Float32Array(BINS);
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i).applyMatrix4(body.bindMatrix).sub(NECK.center).applyQuaternion(inv);
-    if (Math.abs(v.z) > 0.007) continue;
+    if (Math.abs(v.z) > 0.007 * NECK.u) continue;
     const d = Math.hypot(v.x, v.y);
     if (d > NECK.radius * 1.8) continue; // 耳や前足など、首でないところ
     const b = Math.floor(((Math.atan2(v.y, v.x) / (Math.PI * 2) + 1) % 1) * BINS) % BINS;

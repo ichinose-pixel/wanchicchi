@@ -12,6 +12,8 @@ export type FurOptions = {
   length: number;
   /** 毛の細かさ（模様の画像に対する繰り返し回数） */
   density: number;
+  /** モデルの全長 ÷ 0.42（顔や足先の毛を短くする場所を、モデルの大きさに合わせる）。省略時 1 */
+  scale?: number;
 };
 
 export function addFur(body: THREE.SkinnedMesh, opt: FurOptions) {
@@ -25,16 +27,18 @@ export function addFur(body: THREE.SkinnedMesh, opt: FurOptions) {
       shader.uniforms.uLen = { value: opt.length };
       shader.uniforms.uFur = { value: furStrands() };
       shader.uniforms.uDensity = { value: opt.density };
+      shader.uniforms.uScale = { value: opt.scale ?? 1 };
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nuniform float uH;\nuniform float uLen;\nvarying float vFurK;")
+        .replace("#include <common>", "#include <common>\nuniform float uH;\nuniform float uLen;\nuniform float uScale;\nvarying float vFurK;")
         .replace(
           "#include <skinning_vertex>",
           `#include <skinning_vertex>
           // 表面から外へ。先ほど重みで垂れ、少し後ろ（しっぽの方）へなびく
           // 顔（目・鼻先）と足先は毛を短く。目鼻が埋もれないように（位置は子犬モデルの座標。前が +z、上が +y）
-          float face = smoothstep(0.125, 0.175, position.z) * smoothstep(0.2, 0.26, position.y + 0.0);
-          float muzzle = smoothstep(0.155, 0.185, position.z);
-          float paw = 1.0 - smoothstep(0.015, 0.05, position.y);
+          vec3 pn = position / uScale;
+          float face = smoothstep(0.125, 0.175, pn.z) * smoothstep(0.2, 0.26, pn.y);
+          float muzzle = smoothstep(0.155, 0.185, pn.z);
+          float paw = 1.0 - smoothstep(0.015, 0.05, pn.y);
           float lenK = 1.0 - max(max(face * 0.8, muzzle * 0.9), paw * 0.7);
           vFurK = lenK;
           transformed += normalize(objectNormal) * uLen * uH * lenK;
@@ -53,7 +57,7 @@ export function addFur(body: THREE.SkinnedMesh, opt: FurOptions) {
           diffuseColor.rgb *= mix(0.7, 1.06, uH);`,
         );
     };
-    mat.customProgramCacheKey = () => `fur${i}`;
+    mat.customProgramCacheKey = () => `fur${i}-${opt.scale ?? 1}`;
     const shell = new THREE.SkinnedMesh(body.geometry, mat);
     shell.bind(body.skeleton, body.bindMatrix);
     shell.position.copy(body.position);

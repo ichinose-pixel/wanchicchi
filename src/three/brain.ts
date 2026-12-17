@@ -2,7 +2,9 @@
  * 3Dの犬のふるまい（どこへ歩くか、いつ座るか、お世話にどう反応するか）。
  * 描画から切り離した純粋なロジック。毎フレーム step() を呼ぶと、位置・向き・再生する動きが決まる。
  */
-import type { Mood } from "../lib/types";
+import type { Mood, Stage } from "../lib/types";
+
+export type Personality = "amaenbo" | "yancha" | "ottori" | "orikou";
 
 /** GLB に入っている動きの名前（scripts/dog3d/rig.py と同じ） */
 export type Clip = "idle" | "walk" | "run" | "sit" | "lie" | "sleep" | "eat" | "wag" | "shake" | "paw" | "bow";
@@ -23,6 +25,8 @@ export const ROOM = {
   bowl: { x: 1.05, z: 0.35 },
   bed: { x: -1.05, z: -0.6 },
   door: { x: -1.4, z: 0.5 },
+  /** スリッパの最初の置き場所（玄関マットの上） */
+  slipper: { x: -1.2, z: 0.82 },
   /** よけて通る物（中心と半径）。ベッドは寝に行くときだけ入る */
   obstacles: [
     { x: 1.05, z: 0.35, r: 0.13 }, // ごはん皿
@@ -40,8 +44,11 @@ export type Command =
   | { type: "play"; ball: Vec }
   | { type: "walk" }
   | { type: "bath" }
-  | { type: "sleep" }
+  /** now: 歩いて行かずに、もうベッドで眠っている（成長の演出） */
+  | { type: "sleep"; now?: boolean }
   | { type: "wake" }
+  /** 起きて、のびーっ（成長の演出） */
+  | { type: "stretch" }
   | { type: "trick"; trick: Trick };
 
 /** いまやっていること */
@@ -50,10 +57,12 @@ type Task =
   | { kind: "go"; to: Vec; run: boolean; then: Task[] }
   | { kind: "event"; name: BrainEvent; then?: never }
   /** その場でくるっと一回転 */
-  | { kind: "spin"; left: number };
+  | { kind: "spin"; left: number }
+  /** よろける・首をかしげる（描画側が体や頭をかたむける） */
+  | { kind: "fx"; fx: "wobble" | "tilt"; secs: number };
 
 /** 描画側に知らせる出来事（ボールをくわえる、ごはんを食べ終える など） */
-export type BrainEvent = "pickBall" | "dropBall" | "ateFood" | "bubbles" | "lapDone";
+export type BrainEvent = "pickBall" | "dropBall" | "ateFood" | "bubbles" | "lapDone" | "pickSlipper" | "dropSlipper" | "ignoredCall" | "showOff";
 
 export type BrainState = {
   pos: Vec;
@@ -68,13 +77,26 @@ export type BrainState = {
   t: number;
   /** 体の大きさ（子犬のモデルを 1 とした倍率）。壁や物との距離、歩く速さに使う */
   size: number;
+  /** 成長の段階（0 あかちゃん〜3 おとな）。気まぐれ行動の選び方が変わる */
+  stage: Stage;
+  /** おとなの性格 */
+  personality: Personality | null;
+  /** 覚えている芸（おとなは自分から見せる） */
+  known: Trick[];
+  /** よろける・首をかしげるのが終わる時刻（秒） */
+  fx: { wobble: number; tilt: number };
+  /** スリッパの場所と、くわえているかどうか */
+  slipper: Vec;
+  carrying: boolean;
 };
+
+export type Traits = { stage: Stage; personality: Personality | null; known: Trick[] };
 
 const WALK = 0.32; // m/s（子犬の大きさのとき）
 const RUN = 0.95;
 const TURN = 4.0; // rad/s
 
-export function createBrain(mood: Mood = "normal", size = 1): BrainState {
+export function createBrain(mood: Mood = "normal", size = 1, traits: Partial<Traits> = {}): BrainState {
   const sleeping = mood === "sleeping";
   return {
     pos: sleeping ? { ...ROOM.bed } : { x: 0, z: 0.1 },
@@ -85,21 +107,32 @@ export function createBrain(mood: Mood = "normal", size = 1): BrainState {
     mood,
     t: 0,
     size,
+    stage: traits.stage ?? 1,
+    personality: traits.personality ?? null,
+    known: traits.known ?? [],
+    fx: { wobble: 0, tilt: 0 },
+    slipper: { ...ROOM.slipper },
+    carrying: false,
   };
 }
 
 export const setSize = (b: BrainState, size: number): BrainState => (b.size === size ? b : { ...b, size });
+export const setTraits = (b: BrainState, t: Traits): BrainState => ({ ...b, ...t });
+
+/** 段階ごとの歩く速さ（あかちゃんはよちよち） */
+const PACE = [0.7, 1, 1.12, 1];
 
 const rest = (clip: Clip, secs: number, face?: Vec): Task => ({ kind: "rest", clip, secs, face });
 const go = (to: Vec, run = false, then: Task[] = []): Task => ({ kind: "go", to, run, then });
 const event = (name: BrainEvent): Task => ({ kind: "event", name });
+const fx = (f: "wobble" | "tilt", secs: number): Task => ({ kind: "fx", fx: f, secs });
 const TRICK_TASKS: Record<Trick, Task[]> = {
   sit: [rest("sit", 2.4, { x: 0, z: 5 }), rest("wag", 1.2, { x: 0, z: 5 })],
   down: [rest("lie", 2.8, { x: 0, z: 5 }), rest("wag", 1.0, { x: 0, z: 5 })],
   paw: [rest("paw", 1.6, { x: 0, z: 5 }), rest("sit", 0.8, { x: 0, z: 5 }), rest("wag", 1.0, { x: 0, z: 5 })],
   wait: [rest("sit", 4.0, { x: 0, z: 5 }), rest("wag", 1.4, { x: 0, z: 5 })],
   spin: [{ kind: "spin", left: Math.PI * 2 }, rest("wag", 1.4, { x: 0, z: 5 })],
-  tilt: [rest("sit", 1.8, { x: 0, z: 5 }), rest("idle", 0.8, { x: 0, z: 5 })],
+  tilt: [fx("tilt", 1.6), rest("sit", 1.8, { x: 0, z: 5 }), rest("idle", 0.8, { x: 0, z: 5 })],
 };
 const CAMERA: Vec = { x: 0, z: 5 };
 
@@ -158,12 +191,19 @@ function detour(from: Vec, to: Vec, size: number): Vec {
 }
 
 /** お世話や呼びかけを受けて、やることを差し替える */
-export function command(b: BrainState, c: Command): BrainState {
+export function command(b: BrainState, c: Command, rand: () => number = Math.random): BrainState {
   const asleep = b.clip === "sleep";
   let queue: Task[];
   switch (c.type) {
     case "call":
+      // やんちゃ期は、呼んでもたまに知らんぷりして走っていく
+      if (b.stage === 2 && !asleep && rand() < 0.3) {
+        const away = pushOut(clampToRoom({ x: -Math.sign(c.at.x || 1) * (0.6 + rand() * 0.6), z: -0.6 - rand() * 0.4 }, b.size), b.size);
+        queue = [event("ignoredCall"), rest("bow", 0.8, c.at), go(away, true), rest("wag", 1.6, CAMERA)];
+        break;
+      }
       queue = [go(pushOut(clampToRoom(c.at, b.size), b.size), dist(b.pos, c.at) > 0.8), rest("sit", 2.5, CAMERA), rest("wag", 1.5, CAMERA)];
+      if (b.stage === 0) queue.splice(1, 0, fx("wobble", 0.7));
       break;
     case "pet":
       // 眠っていたら起きる。起きていたら顔を上げてしっぽを振る
@@ -196,7 +236,12 @@ export function command(b: BrainState, c: Command): BrainState {
       queue = [go(ROOM.front, false), event("bubbles"), rest("idle", 2.2, CAMERA), rest("shake", 1.4, CAMERA), rest("wag", 1.2, CAMERA)];
       break;
     case "sleep":
+      if (c.now) return { ...b, pos: { ...ROOM.bed }, yaw: 0.6, clip: "sleep", queue: [rest("sleep", 1e9)], nextWhim: b.t + 8, carrying: false };
       queue = [go(ROOM.bed, false), rest("lie", 1.5, { x: 0, z: 1 }), rest("sleep", 1e9, { x: 0, z: 1 })];
+      break;
+    case "stretch":
+      // 起きて、顔を上げて、のびーっ、ぶるぶる
+      queue = [rest("lie", 0.8, CAMERA), rest("idle", 0.6, CAMERA), rest("bow", 2.0, CAMERA), rest("shake", 1.2, CAMERA), rest("wag", 2.0, CAMERA)];
       break;
     case "trick":
       // 手前（飼い主の前）に来てから芸をする
@@ -233,7 +278,15 @@ export function step(b: BrainState, dt: number, rand: () => number = Math.random
 
   if (task.kind === "event") {
     events.push(task.name);
-    return { b: { ...s, queue: s.queue.slice(1) }, events };
+    let next: BrainState = { ...s, queue: s.queue.slice(1) };
+    if (task.name === "pickSlipper") next = { ...next, carrying: true };
+    if (task.name === "dropSlipper") next = { ...next, carrying: false, slipper: clampToRoom({ x: s.pos.x + Math.sin(s.yaw) * 0.18 * s.size, z: s.pos.z + Math.cos(s.yaw) * 0.18 * s.size }) };
+    return { b: next, events };
+  }
+
+  if (task.kind === "fx") {
+    const f = { ...s.fx, [task.fx]: t + task.secs };
+    return { b: { ...s, fx: f, queue: s.queue.slice(1) }, events };
   }
 
   if (task.kind === "spin") {
@@ -257,10 +310,12 @@ export function step(b: BrainState, dt: number, rand: () => number = Math.random
   }
 
   // go：目的地の方を向いて進む（物はよける）。向きが大きくずれている間は、その場で向きを変える
-  const aim = detour(s.pos, task.to, s.size);
+  // 大きくなると壁ぎわ（玄関など）まで行けないので、行ける所までを目的地にする
+  const goal = clampToRoom(task.to, s.size);
+  const aim = detour(s.pos, goal, s.size);
   const want = angleTo(s.pos, aim);
   const yaw = turnToward(s.yaw, want, TURN * dt * (task.run ? 1.5 : 1));
-  const d = dist(s.pos, task.to);
+  const d = dist(s.pos, goal);
   const arrive = task.run ? 0.06 : 0.04;
   if (d <= arrive) {
     // 着いた。後に続く予定があれば差し込む
@@ -269,14 +324,14 @@ export function step(b: BrainState, dt: number, rand: () => number = Math.random
   }
   const misaligned = Math.abs(wrap(want - yaw)) > 1.2;
   // 大きくなると歩幅が広がって速くなる
-  const speed = (task.run ? RUN : WALK) * Math.sqrt(s.size) * (misaligned ? 0.25 : 1);
+  const speed = (task.run ? RUN : WALK) * Math.sqrt(s.size) * PACE[s.stage] * (misaligned ? 0.25 : 1);
   const moveBy = Math.min(d, speed * dt);
   const moved = { x: s.pos.x + Math.sin(yaw) * moveBy, z: s.pos.z + Math.cos(yaw) * moveBy };
   const pos = pushOut(clampToRoom(moved, s.size), s.size, task.to);
   return { b: { ...s, pos, yaw, clip: task.run ? "run" : "walk" }, events };
 }
 
-/** 何も頼まれていないときの、その子らしい気まぐれ */
+/** 何も頼まれていないときの、その子らしい気まぐれ（段階と性格で選び方が変わる） */
 function whim(s: BrainState, rand: () => number): BrainState {
   const r = rand();
   const wanderTo = (): Vec => pushOut(clampToRoom({ x: (rand() * 2 - 1) * 1.3, z: rand() * 1.7 - 1.0 }, s.size), s.size);
@@ -292,16 +347,66 @@ function whim(s: BrainState, rand: () => number): BrainState {
       // 玄関のそばで、伏せて待っている
       queue = r < 0.6 ? [go(ROOM.door), rest("lie", 8 + rand() * 6, CAMERA)] : [rest("sit", 4, CAMERA)];
       break;
-    default: {
-      const happy = s.mood === "happy";
-      if (r < 0.45) queue = [go(wanderTo(), happy && rand() < 0.3), rest("idle", 2 + rand() * 3)];
-      else if (r < 0.6) queue = [rest("sit", 3 + rand() * 4, CAMERA)];
-      else if (r < 0.72) queue = [rest("lie", 5 + rand() * 5, CAMERA)];
-      else if (r < 0.85) queue = [rest(happy ? "wag" : "idle", 2.5, CAMERA)];
-      else queue = [go(wanderTo()), rest("eat", 1.8)]; // 床のにおいをかぐ
-    }
+    default:
+      queue = pickWeighted(choices(s, rand, wanderTo), rand);
   }
   return { ...s, queue, nextWhim: s.t + 3 + rand() * 5 };
+}
+
+type Choice = [weight: number, make: () => Task[]];
+
+function choices(s: BrainState, rand: () => number, wanderTo: () => Vec): Choice[] {
+  const happy = s.mood === "happy";
+  const st = s.stage;
+  const p = s.personality;
+  const k = (id: Personality, x: number) => (p === id ? x : 1);
+  const list: Choice[] = [
+    [0.45, () => [go(wanderTo(), happy && rand() < 0.3), rest("idle", 2 + rand() * 3)]],
+    [0.15 * k("orikou", 1.5), () => [rest("sit", 3 + rand() * 4, CAMERA)]],
+    [0.12 * k("ottori", 2), () => [rest("lie", 5 + rand() * 5, CAMERA)]],
+    [0.13 * k("amaenbo", 1.5), () => [rest(happy ? "wag" : "idle", 2.5, CAMERA)]],
+    [0.15, () => [go(wanderTo()), rest("eat", 1.8)]], // 床のにおいをかぐ
+  ];
+  if (st === 0) {
+    // あかちゃん：よく寝る、よろける、首をかしげる
+    list.push([0.35, () => [go(ROOM.bed), rest("lie", 1.5), rest("sleep", 8 + rand() * 8)]]);
+    list.push([0.2, () => [go(wanderTo()), fx("wobble", 0.8), rest("sit", 1.5, CAMERA)]]);
+    list.push([0.15, () => [fx("tilt", 1.4), rest("sit", 1.8, CAMERA)]]);
+  }
+  if (st === 1) list.push([0.1, () => [fx("tilt", 1.2), rest("sit", 1.6, CAMERA)]]);
+  if (st === 2 || p === "yancha") {
+    // やんちゃ期：走り回る、スリッパをくわえて逃げる
+    const zoom = () => [go(wanderTo(), true), go(wanderTo(), true), go(wanderTo(), true), rest("bow", 0.9, CAMERA), rest("wag", 1.2, CAMERA)];
+    list.push([st === 2 ? 0.28 : 0.15 * k("yancha", 2), zoom]);
+    if (!s.carrying)
+      list.push([
+        st === 2 ? 0.16 : 0.06,
+        () => [go(s.slipper, false), rest("eat", 0.6), event("pickSlipper"), rest("bow", 0.6, CAMERA), go(wanderTo(), true), go(wanderTo(), true), event("dropSlipper"), rest("wag", 1.4, CAMERA)],
+      ]);
+  }
+  if (st === 3) {
+    // おとな：足もとでふせる、玄関で待つ、覚えた芸を自分から見せる
+    list.push([0.25 * k("amaenbo", 2.2), () => [go(ROOM.front), rest("lie", 10 + rand() * 6, CAMERA)]]);
+    list.push([0.12 * k("ottori", 1.5), () => [go(ROOM.door), rest("sit", 6 + rand() * 4, CAMERA)]]);
+    const known = s.known.filter((t) => t !== "tilt");
+    if (known.length) {
+      list.push([
+        0.12 * k("orikou", 3),
+        () => [go(ROOM.front), event("showOff"), ...TRICK_TASKS[known[Math.floor(rand() * known.length)]].map((t) => ({ ...t }))],
+      ]);
+    }
+  }
+  return list;
+}
+
+function pickWeighted(list: Choice[], rand: () => number): Task[] {
+  const total = list.reduce((a, c) => a + c[0], 0);
+  let r = rand() * total;
+  for (const [w, make] of list) {
+    r -= w;
+    if (r <= 0) return make();
+  }
+  return list[list.length - 1][1]();
 }
 
 export const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.z - b.z);
