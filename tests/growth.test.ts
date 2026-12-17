@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { growth } from "../src/three/models";
+import { growth } from "../src/three/growth";
 
 test("毎日少しずつ大きくなり、おとなの体つきに近づく", () => {
   let prev = growth(0);
