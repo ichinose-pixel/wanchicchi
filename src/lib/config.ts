@@ -4,9 +4,9 @@
  */
 export const APP_CONFIG = {
   /** 運営者（事業者）名 */
-  operator: "【運営者名】",
+  operator: "LIDGE株式会社",
   /** お問い合わせ先のメールアドレス。空なら「お問い合わせ」はフォームURLだけを使う */
-  supportEmail: "",
+  supportEmail: "info@lidge.co.jp",
   /** お問い合わせフォームのURL（任意） */
   supportUrl: "",
   /** 規約・ポリシーの制定日 */
