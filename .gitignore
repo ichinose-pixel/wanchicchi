@@ -42,6 +42,3 @@ yarn-error.*
 
 # secrets
 .env
-
-# Python
-__pycache__/

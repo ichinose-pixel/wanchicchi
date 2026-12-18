@@ -1,21 +1,21 @@
-# TestFlight に出す手順（GitHub Actions + EAS、Mac なし）
+# TestFlight に出す手順（Codemagic、Mac なし）
 
-ビルドと App Store Connect への送信は、GitHub Actions から Expo の EAS（クラウドの Mac）で、質問なしで行います。
-Apple へのログインは App Store Connect の **API キー**で行うので、Apple ID のパスワードや2ファクタ認証は使いません。
+ビルドと TestFlight へのアップロードは、hamudoku と同じく **Codemagic** で行います。Expo のアカウントや EAS は使いません。
+App Store Connect の API キーは、hamudoku で Codemagic に登録済みのものを使います（同じ個人チームなので、そのまま使えます）。
 
 | 項目 | 値 |
 |---|---|
 | Apple Developer | 一ノ瀬さんの個人名義（個人チーム） |
-| Team ID | `Q632QFMNAP`（hamudoku と同じチーム） |
+| Team ID | `Q632QFMNAP`（hamudoku と同じ） |
 | アプリのID（Bundle ID / Android の package） | `jp.ichinose.wanchicchi`（App Store Connect にアプリを作ると変えられません） |
-| ワークフロー | `.github/workflows/testflight.yml`（手動実行のみ） |
+| Codemagic の設定 | リポジトリ直下の `codemagic.yaml`、ワークフロー `ios-testflight`（手動実行のみ） |
 
-> **秘密の値（.p8 の中身、各トークン）は、GitHub の Secrets と expo.dev / Apple の画面にだけ入力してください。チャットやイシュー、コミットには貼らないでください。**
-> このリポジトリは公開なので、ワークフローも値をログに出さない作りにしています。
+> **秘密の値（API キーの .p8、証明書の .p12 とパスワード）は、Codemagic と Apple の画面にだけ入力してください。チャットやイシュー、コミットには貼らないでください。**
+> このリポジトリは公開なので、`codemagic.yaml` には秘密の値を書かず、ログにも出さない作りにしています。
 
 ## 本人がブラウザで行うこと
 
-### 1. 未同意の規約がないか確認する（送信で止まる原因になります）
+### 1. 未同意の規約がないか確認する（アップロードで止まる原因になります）
 
 1. https://developer.apple.com/account を開く。上部に「Program License Agreement に同意してください」などの帯が出ていたら、内容を確認して同意する
 2. https://appstoreconnect.apple.com →「ビジネス」（旧「契約／税金／口座情報」）を開き、「有効」になっていない契約や、同意待ちの規約がないか確認する（無料アプリなら「無料 App」の契約が有効であれば足ります）
@@ -26,94 +26,60 @@ Apple へのログインは App Store Connect の **API キー**で行うので�
 1. https://developer.apple.com/account/resources/identifiers/list → 「＋」
 2. 「App IDs」→「App」→ 続ける
 3. Description: `わんちっち`、Bundle ID: **Explicit** で `jp.ichinose.wanchicchi`
-4. Capabilities で **Push Notifications** にチェック（お知らせ機能のため。入れ忘れても EAS がビルド時にそろえます）
+4. Capabilities で **Push Notifications** にチェック（お知らせ機能がこの権限を使います。チェックがないと署名で失敗します）
 5. 登録
 
 ### 3. App Store Connect に新規 App を作る
 
 1. https://appstoreconnect.apple.com/apps →「＋」→「新規 App」
 2. プラットフォーム: iOS／名前: `わんちっち`（使われていたら「わんちっち 子犬育成」など）／プライマリ言語: 日本語／バンドルID: `jp.ichinose.wanchicchi`／SKU: `wanchicchi`（自由な英数字）／ユーザアクセス: フルアクセス
-3. 作成後、「App 情報」の **Apple ID**（10桁ほどの数字）を控えて、こちらに伝えてください。`eas.json` の `ascAppId` に入れます（この数字は秘密ではありません）
+3. 作成するだけで大丈夫です。ビルド番号を決めるときに、Codemagic がこのアプリを Bundle ID で探します（アプリの Apple ID を設定に書く必要はありません）
 
-### 4. App Store Connect の API キーを発行する
+### 4. App Store 用のプロビジョニングプロファイルを用意する
 
-1. App Store Connect →「ユーザとアクセス」→「統合」→「App Store Connect API」→ **「チームキー」**
-   - 初めてのときは「アクセスをリクエスト」が出るので、規約を確認して申請する
-   - 「個別キー」ではなく **チームキー** を作ってください（個別キーには Issuer ID がなく、EAS が証明書を作れません）
-2. 「＋」（API キーを生成）→ 名前: `EAS wanchicchi` など／アクセス: **Admin**
-3. 次の3つを控える
-   - **.p8 ファイル**（「API キーをダウンロード」。**1回しかダウンロードできません**）
-   - **キー ID**（例: `AB12CD34EF`）
-   - **Issuer ID**（キー一覧の上にある UUID）
-4. .p8 は GitHub に登録したら、パスワード管理ソフトなど安全な場所に保管し、ダウンロードフォルダからは消してください
+Codemagic の署名は、**Code signing identities に登録した、`jp.ichinose.wanchicchi` 用の証明書とプロファイルを自動で選んで使う**方式です（`codemagic.yaml` の `ios_signing: distribution_type: app_store`）。
+証明書は hamudoku 用に登録済みの配布用証明書（`hamudoku-distribution`）をそのまま使えます。配布用証明書はアプリごとではなくチームに1つあればよいためです。新しく必要なのはプロファイルだけです。
 
-### 5. Expo のトークンを発行する
+1. https://developer.apple.com/account/resources/profiles/list →「＋」
+2. 「Distribution」の **App Store Connect** → 続ける
+3. App ID: `jp.ichinose.wanchicchi` を選ぶ
+4. 証明書: hamudoku と同じ配布用証明書（Codemagic の「iOS certificates」に出ている `hamudoku-distribution` と有効期限が同じもの）を選ぶ
+5. プロファイル名: `wanchicchi App Store` → 生成（ダウンロードは不要）
+6. Codemagic → チーム設定 →「codemagic.yaml settings」→「Code signing identities」→「iOS provisioning profiles」→「Fetch profiles」
+7. 「App Store profiles」の `wanchicchi App Store` を選び、Reference name に `wanchicchi-app-store` と入れて「Download selected」
+8. 一覧で、このプロファイルの「Certificate」欄に**緑のチェック**が付いていることを確かめる（付いていなければ、手順4で違う証明書を選んでいます）
 
-1. Expo のアカウントがなければ作る（無料、https://expo.dev/signup）
-2. https://expo.dev → 右上のアカウント →「Account settings」→「Access tokens」→「Create token」
-3. 名前: `github-actions-wanchicchi` など。表示されたトークンを控える（画面を閉じると二度と見られません）
+### 5. Codemagic に wanchicchi リポジトリを追加する
 
-### 6. GitHub の Secrets に登録する
+1. https://codemagic.io/apps →「Add application」
+2. チーム: hamudoku と同じチーム／Git プロバイダ: GitHub／リポジトリ: `ichinose-pixel/wanchicchi`
+3. プロジェクトの種類を聞かれたら **React Native App** を選ぶ。設定は「codemagic.yaml」を使う方式にする（Workflow Editor ではない）
+4. リポジトリ一覧に出てこないときは、GitHub の Codemagic アプリの設定（https://github.com/settings/installations）で、wanchicchi へのアクセスを許可する
 
-https://github.com/ichinose-pixel/wanchicchi/settings/secrets/actions →「New repository secret」で4つ登録します。
+### 6. App Store Connect 連携の名前を確認する
 
-| Name | Secret に入れるもの |
-|---|---|
-| `EXPO_TOKEN` | 手順5のトークン |
-| `ASC_API_KEY_P8` | 手順4の .p8 ファイルの**中身**（メモ帳で開き、`-----BEGIN PRIVATE KEY-----` の行から `-----END PRIVATE KEY-----` の行まで全部） |
-| `ASC_KEY_ID` | 手順4のキー ID |
-| `ASC_ISSUER_ID` | 手順4の Issuer ID |
-
-登録した値は GitHub の画面でも二度と表示されません（上書きはできます）。
+1. Codemagic → チーム設定 →「Team integrations」→「Developer Portal」→「Manage keys」
+2. 登録済みのキーの名前を確認する。`codemagic.yaml` には hamudoku と同じ **`Codemagic hamudoku`** と書いてあります
+3. 名前が違えば、その名前を教えてください（`codemagic.yaml` の `app_store_connect:` の行を直します。名前は秘密ではありません）
+4. あわせて、そのキーのアクセス権が **Admin** か **App Manager** であることを確認する（アップロードとビルド番号の取得に必要です）
 
 ## ビルドして TestFlight へ送る
 
-`eas.json` に `ascAppId` が入ったら:
+1. Codemagic → wanchicchi →「Start new build」
+2. ブランチ `main`、ワークフロー **wanchicchi TestFlight upload (manual)** →「Start new build」
+3. 30〜60分ほどで終わります。そのあと Apple 側の処理に 10〜30 分ほどかかり、App Store Connect の TestFlight に出てきます
 
-1. https://github.com/ichinose-pixel/wanchicchi/actions/workflows/testflight.yml を開く
-2. 「Run workflow」→ ブランチ `main`、「ビルド後に TestFlight へ送る」にチェック →「Run workflow」
-3. 30〜60分ほどで終わります（EAS の順番待ち＋ビルド＋送信）。そのあと Apple 側の処理に 10〜30 分ほどかかります
+### ワークフローがしていること（`codemagic.yaml`）
 
-`ascAppId` がまだ入っていないときは、ビルドだけ行い、送信はしません（警告が出ます）。
+1. Bundle ID が `jp.ichinose.wanchicchi`、チームが `Q632QFMNAP` であることを確認
+2. `npm ci` とテスト
+3. `npx expo prebuild --platform ios` で `ios/` を作り、`pod install`（`ios/` はリポジトリには入れません）
+4. Code signing identities の証明書とプロファイルで、App Store 用に署名する設定にする（`xcode-project use-profiles`）
+5. ビルド番号を、App Store Connect にある最新の番号 ＋1 にする（初回は 1）
+6. 署名した IPA を作る（`xcode-project build-ipa`）
+7. 署名のチームが `Q632QFMNAP` であることを確かめてから、App Store Connect にアップロード（`app-store-connect publish`）
 
-### ワークフローがしていること
-
-1. Secrets がそろっているか確認（値は出さない）
-2. .p8 の中身を、ランナーの一時フォルダ（リポジトリの外）にファイルとして書き出す。最後に必ず消す
-3. `eas init --non-interactive --force` で Expo のプロジェクトを登録（2回目からは紐づけるだけ）
-4. `eas credentials:configure-build` で配布用証明書とプロビジョニングプロファイルを用意（下の「確認結果」を参照。2回目からは何もしない）
-5. `eas build --platform ios --profile production --non-interactive --auto-submit` でビルドし、終わったら TestFlight へ送る
-
-個人チームの指定は、ワークフローの `EXPO_APPLE_TEAM_ID=Q632QFMNAP` / `EXPO_APPLE_TEAM_TYPE=INDIVIDUAL` と、`eas.json` の `appleTeamId` で行っています。
-`eas.json` の `ascApiKeyPath` などに書いてある `$EXPO_ASC_...` は、ワークフローの中で環境変数から入ります（ファイルに値は書きません）。
-
-### 確認結果: Admin の API キーだけで、EAS は配布用証明書を対話なしで作れるか
-
-**`eas build --non-interactive` だけでは作れません**（eas-cli 28.5.0 のソースで確認）。
-
-- API キーの権限の問題ではありません。Admin なら Apple 側の権限は足ります
-- eas-cli は非対話モードのとき、EAS に配布用証明書が保存されていなければ作らずに「Credentials are not set up. Run this command again in interactive mode.」で止まります（プロビジョニングプロファイルは API キーがあれば非対話でも作りますが、証明書は作りません）
-- 対話モードの `eas credentials:configure-build` なら、API キー（環境変数 `EXPO_ASC_API_KEY_PATH` / `EXPO_ASC_KEY_ID` / `EXPO_ASC_ISSUER_ID`）だけで証明書を作れます。聞かれるのは「新しく作りますか」「再利用しますか」の確認だけです
-
-そこでワークフローでは、`scripts/ci/eas_ios_credentials.py` がこのコマンドを疑似端末で動かし、決まった確認にだけ yes と答えます。想定外の質問が出たら答えずに止め、何を聞かれたかをログに出します。
-
-止まったときによくある原因:
-
-- **「Select certificates to revoke.」で止まった**: 個人チームの配布用証明書が上限（hamudoku などで作ったもの）に達しています。https://developer.apple.com/account/resources/certificates/list で使っていない「Distribution」の証明書を失効させてから、もう一度実行してください（App Store 配信済みのアプリには影響しません）
-- **「Apple Team Type」や「Issuer ID」を聞かれた**: Secrets の `ASC_ISSUER_ID` が空か、個別キーを登録しています。チームキーを登録し直してください
-- **認証エラー（401 など）**: キー ID・Issuer ID・.p8 の組み合わせが合っていないか、キーが失効しています
-
-どうしても通らないときは、Windows の PC で一度だけ次を実行しても同じ結果になります（質問には Enter で答えます。.p8 は PC 上のファイルを指定）。
-
-```bat
-set EXPO_ASC_API_KEY_PATH=C:\path\to\AuthKey_XXXXXXXXXX.p8
-set EXPO_ASC_KEY_ID=（キー ID）
-set EXPO_ASC_ISSUER_ID=（Issuer ID）
-set EXPO_APPLE_TEAM_ID=Q632QFMNAP
-set EXPO_APPLE_TEAM_TYPE=INDIVIDUAL
-npx eas-cli@latest login
-npx eas-cli@latest credentials:configure-build --platform ios --profile production
-```
+hamudoku と同じく、アップロードまでで止めています。外部テストの審査への提出や、テスターのグループへの配布は自動では行いません。
 
 ## iPhone に入れる
 
@@ -121,14 +87,17 @@ npx eas-cli@latest credentials:configure-build --platform ios --profile producti
 2. 「内部テスト」のグループを作り、自分（と試してほしい人）を追加する
 3. iPhone に「TestFlight」アプリを入れ、届いた招待から「わんちっち」をインストール
 
-社外の人に配る（外部テスト）場合は、Apple の簡単な審査（1日ほど）があります。
+社外の人に配る（外部テスト）場合は、App Store Connect で外部テストのグループを作ってビルドを追加すると、Apple の簡単な審査（1日ほど）があります。
 
 ## 2回目以降
 
-コードを `main` に反映したら、Actions から「Run workflow」をもう一度押すだけです。ビルド番号は EAS が自動で増やします。
+コードを `main` に反映したら、Codemagic で「Start new build」を押すだけです。ビルド番号は自動で増えます。
+アプリのバージョン（1.0.0 など）を上げるときは、`app.json` の `version` を変えます。
 
-## 補足
+## うまくいかないとき
 
-- Expo の無料プランでも iOS のビルドはできます（月の回数に上限あり。順番待ちで時間がかかることがあります）
-- Expo のプロジェクトIDはワークフローの中で毎回 `app.json` に入れています（コミットはしません）。固定したいときは、最初の実行のログの「EAS project ID」を `app.json` の `expo.extra.eas.projectId` に入れてコミットしてください
-- `.p8` が漏れたかもしれないときは、App Store Connect の「App Store Connect API」でそのキーを**失効**させ、新しいキーを作って Secrets を上書きしてください。Expo のトークンも expo.dev で削除して作り直せます
+- **署名の段階で「No matching profiles found」など**: 手順4のプロファイルが Codemagic に入っていないか、Bundle ID が違います
+- **「Provisioning profile doesn't support the Push Notifications capability」など**: 手順2で Push Notifications にチェックしてから、手順4のプロファイルを作り直して（Apple の画面で「Edit」→ 保存）、Codemagic でもう一度 Fetch してください
+- **ビルド番号の段階で「アプリがありません」**: 手順3の新規 App がまだか、Bundle ID が違います
+- **アップロードで規約のエラー**: 手順1の未同意の規約を確認してください
+- **認証エラー（401 など）**: 手順6の連携の名前が違うか、キーが失効しています

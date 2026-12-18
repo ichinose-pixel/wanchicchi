@@ -1,0 +1,96 @@
+# Manual workflows only. No push triggers, schedules or automatic review/distribution.
+# 手順は docs/testflight.md。
+# 公開リポジトリなので、このファイルにもログにも秘密の値は書かない・出さない
+# （App Store Connect の API キーは、Codemagic の連携から環境変数で渡される。echo しない・set -x しない）。
+workflows:
+  ios-testflight:
+    name: wanchicchi TestFlight upload (manual)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      # Codemagic のチーム設定 → Team integrations → Developer Portal に登録済みのキーの名前。
+      # 画面の名前と違う場合は、ここを書き換える（名前は秘密ではない）。
+      app_store_connect: "Codemagic hamudoku"
+    environment:
+      node: 24.19.0
+      # Expo SDK 58 は Xcode 26.4 以上が必要（hamudoku の 26.0 では足りない）
+      xcode: latest
+      cocoapods: default
+      ios_signing:
+        # Code signing identities に登録した、この Bundle ID の App Store 用の証明書とプロファイルを自動で使う
+        distribution_type: app_store
+        bundle_identifier: jp.ichinose.wanchicchi
+      vars:
+        BUNDLE_ID: jp.ichinose.wanchicchi
+        APPLE_TEAM_ID: Q632QFMNAP
+        # expo prebuild が作る名前（アプリ名が日本語のため "app" になる）
+        XCODE_PROJECT: ios/app.xcodeproj
+        XCODE_WORKSPACE: ios/app.xcworkspace
+        XCODE_SCHEME: app
+    scripts:
+      - name: Validate installed upload CLI arguments without network actions
+        script: |
+          set -euo pipefail
+          app-store-connect --version
+          app-store-connect publish --altool-retries 1 --api-unauthorized-retries 1 --api-server-error-retries 1 --help > /dev/null
+      - name: Validate real identifier
+        script: |
+          node -e 'const e=require("./app.json").expo; if (e.ios.bundleIdentifier!==process.env.BUNDLE_ID || process.env.APPLE_TEAM_ID!=="Q632QFMNAP") { console.error("Bundle ID / Team ID mismatch"); process.exit(1) }'
+      - name: Install locked dependencies and test
+        script: |
+          set -euo pipefail
+          npm ci --registry=https://registry.npmjs.org
+          npm test
+      - name: Generate iOS project (expo prebuild)
+        script: |
+          set -euo pipefail
+          npx expo prebuild --platform ios --clean --no-install
+          test -d "$XCODE_PROJECT"
+          cd ios && pod install
+          test -d "$CM_BUILD_DIR/$XCODE_WORKSPACE"
+      - name: Apply App Store signing (team Q632QFMNAP)
+        script: |
+          xcode-project use-profiles --project "$XCODE_PROJECT" --archive-method app-store --custom-export-options='{"testFlightInternalTestingOnly":false}'
+      - name: Set build number (latest on App Store Connect + 1)
+        script: |
+          set -euo pipefail
+          app_id=$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json \
+            | python3 -c 'import json,sys; apps=json.load(sys.stdin); print(apps[0]["id"] if apps else "")')
+          if [ -z "$app_id" ]; then
+            echo "App Store Connect に $BUNDLE_ID のアプリがありません。先に新規 App を作ってください（docs/testflight.md）"
+            exit 1
+          fi
+          # 数字だけが標準出力に出る（ログは標準エラー）。ビルドがまだなければ空で正常終了、API エラーなら失敗で止まる
+          latest=$(app-store-connect get-latest-build-number "$app_id" | tail -n 1)
+          if [[ "$latest" =~ ^[0-9]+$ ]]; then
+            next=$((latest + 1))
+          else
+            echo "まだビルドがないため 1 から始めます"
+            next=1
+          fi
+          echo "Build number: $next"
+          cd ios && agvtool new-version -all "$next"
+      - name: Archive and export signed IPA
+        script: |
+          set -euo pipefail
+          xcode-project build-ipa --workspace "$XCODE_WORKSPACE" --scheme "$XCODE_SCHEME" --config Release --ipa-directory artifacts/ipa --no-show-build-settings
+      - name: Upload IPA to TestFlight (no review submission or group distribution)
+        script: |
+          set -euo pipefail
+          # The integration provides API credentials; never print them.
+          python3 - <<'PY'
+          import os, plistlib
+          with open(os.path.expanduser('~/export_options.plist'), 'rb') as f:
+              options = plistlib.load(f)
+          assert options.get('testFlightInternalTestingOnly') is False, 'Standard App Store Connect export required'
+          assert options.get('teamID') == 'Q632QFMNAP', 'Unexpected signing team'
+          PY
+          shopt -s nullglob
+          ipa_files=(artifacts/ipa/*.ipa)
+          test "${#ipa_files[@]}" -eq 1
+          # In Codemagic CLI, altool-retries=1 means one total upload attempt.
+          # No --testflight (beta review) or --beta-group: owner assigns internal group in ASC.
+          app-store-connect publish --path "${ipa_files[0]}" --altool-retries 1 --api-unauthorized-retries 1 --api-server-error-retries 1
+    artifacts:
+      - artifacts/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log

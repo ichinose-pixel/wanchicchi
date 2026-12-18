@@ -27,11 +27,11 @@ npm test
 - https://github.com/ichinose-pixel/wanchicchi/blob/main/docs/privacy.md
 - https://github.com/ichinose-pixel/wanchicchi/blob/main/docs/terms.md
 
-## 3. ビルド（EAS）
+## 3. ビルド（Codemagic）
 
-TestFlight までの詳しい手順は [testflight.md](testflight.md)。iOS は GitHub Actions の「TestFlight」ワークフロー（手動実行）で、ビルドから TestFlight への送信まで行います。
+TestFlight までの詳しい手順は [testflight.md](testflight.md)。iOS は Codemagic の `ios-testflight` ワークフロー（`codemagic.yaml`、手動実行）で、ビルドから TestFlight へのアップロードまで行います（hamudoku と同じやり方）。
 
-Android は未設定です（`eas build --platform android` と Google Play の設定が別に必要）。
+Android は未設定です（`codemagic.yaml` への Android のワークフローと Google Play の設定が別に必要）。
 
 ## 4. 実機で確かめること
 
