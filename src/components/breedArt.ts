@@ -1,6 +1,6 @@
 /**
- * 犬種の紹介画像（アプリの3Dの犬をそのまま撮ったもの）。
- * 作り直すときは scripts/render_breeds.cjs（README 参照）。
+ * 犬種の紹介画像（写真。犬種えらびと写真コンテストで使う。768px の正方形、同じ部屋・同じ構図の子犬）。
+ * タイトル画面の画像だけは、アプリの3Dの犬を撮ったもの（scripts/render_breeds.cjs）。
  */
 import type { ImageSourcePropType } from "react-native";
 import type { BreedId } from "../lib/breeds";

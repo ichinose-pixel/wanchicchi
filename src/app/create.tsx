@@ -69,7 +69,10 @@ export default function Create() {
         <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
           <BackButton label="" onPress={() => setBreed(null)} />
           <Text style={s.step}>2 / 2</Text>
-          <Image source={BREED_ART[breed.id]} style={s.hero} resizeMode="cover" />
+          {/* web では Image に aspectRatio が効かず画像の元の高さになるので、枠で比率を決めて中に敷く */}
+          <View style={s.hero}>
+            <Image source={BREED_ART[breed.id]} style={s.fill} resizeMode="cover" />
+          </View>
           <Text style={s.h1}>{breed.label}</Text>
           <Text style={s.sexBig}>{breed.sex}・生後2か月</Text>
           <Text style={s.body}>{breed.blurb}</Text>
@@ -108,7 +111,8 @@ const s = StyleSheet.create({
   soonThumb: { backgroundColor: "transparent", borderWidth: 1, borderStyle: "dashed", borderColor: "#C9B6A4", alignItems: "center", justifyContent: "center" },
   soonIcon: { fontSize: 30, color: "#C9B6A4", fontWeight: "300" },
   tag: { fontSize: 11, fontWeight: "900", color: C.sub, borderWidth: 1, borderColor: C.sub, borderRadius: R.s, paddingHorizontal: 6, paddingVertical: 1, overflow: "hidden" },
-  hero: { width: "100%", aspectRatio: 4 / 3, borderRadius: R.m, backgroundColor: C.wall, marginTop: 6, marginBottom: 8 },
+  fill: { width: "100%", height: "100%" },
+  hero: { width: "100%", aspectRatio: 1, overflow: "hidden", borderRadius: R.m, backgroundColor: C.wall, marginTop: 6, marginBottom: 8 },
   sexBig: { fontSize: T.small, fontWeight: "700", color: C.sub, marginBottom: 4 },
   facts: { flexDirection: "row", marginTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: HAIR, paddingVertical: 12 },
   fact: { flex: 1, gap: 3, paddingHorizontal: 8 },

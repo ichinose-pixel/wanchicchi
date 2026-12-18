@@ -14,7 +14,7 @@ pip install bpy
 python3 -I scripts/dog3d/fit_bones.py -- dachshund_src.glb scripts/dog3d/dachshund.json 0.38 baby long
 python3 -I scripts/dog3d/rig.py -- dachshund_src.glb assets/models/dachshund.glb scripts/dog3d/dachshund.json
 python3 -I scripts/dog3d/preview.py -- assets/models/dachshund.glb /tmp/p idle,walk@6,sit,lie persp
-node scripts/render_breeds.cjs <web版のフォルダ>   # 紹介画像を撮り直す
+node scripts/render_breeds.cjs <web版のフォルダ>   # タイトル画面の画像を撮り直す
 ```
 
 `long` は胴の長い犬（背骨を1本足す：`spine2`）。`ears` は立ち耳の犬（耳の骨を付ける。たれ耳の犬には付けない）。

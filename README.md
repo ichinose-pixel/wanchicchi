@@ -40,7 +40,7 @@
 - 部屋：`src/three/Room.tsx`（家具）、`src/three/textures.ts`（床板・布・壁などの質感をコードで生成）。犬は家具をよけて歩き、動きは1コマごとに床の高さに合わせてあるのでめり込まない
 - 成長：`src/three/models.ts` の `growth()`。日齢に合わせて毎日少しずつ大きくなり（全長 約36cm → 約70cm）、頭が小さく足と胴が長いおとなの体つきに変わる
 - 犬種：柴犬・トイプードル・ミニチュアダックスフンドの3種類。どれも子犬とおとなの専用モデル（作り方は [docs/breed-models.md](docs/breed-models.md)）。犬種ごとの大きさ・毛の長さ・体高は `src/three/models.ts` と `src/lib/breeds.ts`
-- 犬種の紹介画像 `assets/breeds/*.jpg` は、アプリの3Dの犬をそのまま撮ったもの（`node scripts/render_breeds.cjs <web版のフォルダ>`）
+- 犬種の紹介画像 `assets/breeds/{shiba,poodle,dachshund}.jpg` は写真（768px の正方形、同じ部屋・同じ構図の子犬）。タイトル画面の `title.jpg` だけはアプリの3Dの犬を撮ったもの（`node scripts/render_breeds.cjs <web版のフォルダ>`）
 
 ```bash
 pip install bpy   # Blender の Python モジュール
