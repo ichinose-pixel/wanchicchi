@@ -2,11 +2,16 @@ import { Stack, type ErrorBoundaryProps } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { CrashNotice } from "../components/CrashNotice";
 import { Lifecycle } from "../components/Lifecycle";
 import { Button } from "../components/ui";
 import { SettingsProvider } from "../lib/settings";
 import { PetProvider } from "../lib/store";
 import { C } from "../lib/theme";
+import { describeError, installCrashRecorder } from "../lib/crashLog";
+
+// 落ちた理由を残す（次に開いたときに CrashNotice で見せる）。描画より前に入れる
+installCrashRecorder();
 
 export default function Layout() {
   return (
@@ -14,6 +19,7 @@ export default function Layout() {
       <SettingsProvider>
         <PetProvider>
           <Lifecycle />
+          <CrashNotice />
           <StatusBar style="dark" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg } }} />
         </PetProvider>
@@ -31,11 +37,12 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
           <Text style={s.h1}>うまく表示できませんでした</Text>
           <Text style={s.body}>ごめんなさい。思い出のデータはこの端末に残っています。もう一度ためしてください。</Text>
           <Button label="もう一度ためす" onPress={retry} />
-          {__DEV__ ? (
-            <View style={s.dev}>
-              <Text style={s.devText}>{String(error?.stack ?? error)}</Text>
-            </View>
-          ) : null}
+          {/* 原因を送ってもらえるよう、リリース版でも理由を小さく出す */}
+          <View style={s.dev}>
+            <Text style={s.devText} selectable>
+              {__DEV__ ? String(error?.stack ?? error) : describeError(error)}
+            </Text>
+          </View>
         </ScrollView>
       </SafeAreaView>
     </SafeAreaProvider>

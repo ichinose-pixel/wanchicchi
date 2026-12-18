@@ -67,19 +67,32 @@ Codemagic の署名は、**Code signing identities に登録した、`jp.ichinos
 
 1. Codemagic → wanchicchi →「Start new build」
 2. ブランチ `main`、ワークフロー **wanchicchi TestFlight upload (manual)** →「Start new build」
-3. 30〜60分ほどで終わります。そのあと Apple 側の処理に 10〜30 分ほどかかり、App Store Connect の TestFlight に出てきます
+3. 45〜80分ほどで終わります（シミュレーターでの通しテストのため、ビルドを 2 回します）。そのあと Apple 側の処理に 10〜30 分ほどかかり、App Store Connect の TestFlight に出てきます
 
 ### ワークフローがしていること（`codemagic.yaml`）
 
 1. Bundle ID が `jp.ichinose.wanchicchi`、チームが `Q632QFMNAP` であることを確認
 2. `npm ci` とテスト
 3. `npx expo prebuild --platform ios` で `ios/` を作り、`pod install`（`ios/` はリポジトリには入れません）
-4. Code signing identities の証明書とプロファイルで、App Store 用に署名する設定にする（`xcode-project use-profiles`）
-5. ビルド番号を、App Store Connect にある最新の番号 ＋1 にする（初回は 1）
-6. 署名した IPA を作る（`xcode-project build-ipa`）
-7. 署名のチームが `Q632QFMNAP` であることを確かめてから、App Store Connect にアップロード（`app-store-connect publish`）
+4. **シミュレーターで通しテスト**（`scripts/ci/ios_sim_e2e.sh` と `.maestro/welcome.yaml`）: 本番と同じ Release 構成でシミュレーター用にビルドし、iPhone シミュレーターで「子犬をむかえる → 犬種を選ぶ → なまえを入れる → この子をむかえる → ホームの 3D が出る → なでる」を柴犬・トイプードル・ダックスフンドの順に自動で操作します（操作はオープンソースの Maestro）。途中で落ちたり 3D が出なかったりしたら、**ここで止まり、以降（署名・アップロード）には進みません**。落ちた理由・ログ・スクリーンショットは成果物 `artifacts/e2e/` に残ります
+5. Code signing identities の証明書とプロファイルで、App Store 用に署名する設定にする（`xcode-project use-profiles`）
+6. ビルド番号を、App Store Connect にある最新の番号 ＋1 にする（初回は 1）
+7. 署名した IPA を作る（`xcode-project build-ipa`）
+8. 署名のチームが `Q632QFMNAP` であることを確かめてから、App Store Connect にアップロード（`app-store-connect publish`）
 
 hamudoku と同じく、アップロードまでで止めています。外部テストの審査への提出や、テスターのグループへの配布は自動では行いません。
+
+### シミュレーターの通しテストだけを回す
+
+直したかどうかを TestFlight に上げずに確かめるときは、ワークフロー **wanchicchi simulator E2E only (manual, no upload)** を選びます。署名も API キーも使わず、25〜45分ほどです。
+
+## 落ちた理由の記録
+
+アプリが落ちると、理由（例外の文面・どの処理か・スタックの先頭）を端末の中に書き残し、**次に開いたときに画面に出します**（「前回、アプリが終了してしまいました」）。そのスクリーンショットを送ってもらえれば、原因を推測でなく特定できます。端末の外へは送りません。
+
+- JS の例外: `src/lib/crashLog.ts`（リリース版では JS の致命的な例外がネイティブの例外になって落ちるため、その前に控えます）
+- ネイティブの例外: `plugins/withCrashRecorder.js`（prebuild で AppDelegate に `NSSetUncaughtExceptionHandler` を入れます）
+- 3D の描画中の例外は、落とさずにホームの「もう一度よびだす」の画面に切り替え、理由を小さく出します（`src/three/safeFrame.ts`）
 
 ## iPhone に入れる
 
@@ -105,4 +118,5 @@ hamudoku と同じく、アップロードまでで止めています。外部�
 - **「Provisioning profile doesn't support the Push Notifications capability」など**: 手順2で Push Notifications にチェックしてから、手順4のプロファイルを作り直して（Apple の画面で「Edit」→ 保存）、Codemagic でもう一度 Fetch してください
 - **ビルド番号の段階で「アプリがありません」**: 手順3の新規 App がまだか、Bundle ID が違います
 - **アップロードで規約のエラー**: 手順1の未同意の規約を確認してください
+- **「シミュレーターの通しテストに失敗したため、TestFlight には上げません」**: ログの「端末に残った落ちた理由」と、成果物 `artifacts/e2e/`（スクリーンショット・ログ・クラッシュレポート）を見てください
 - **認証エラー（401 など）**: 手順6の連携の名前が違うか、キーが失効しています

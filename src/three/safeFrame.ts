@@ -29,3 +29,28 @@ export function useSafeFrame(fn: (state: RootState, delta: number) => void, prio
     }
   }, priority);
 }
+
+/**
+ * 毎コマの描画（gl.render）そのものを囲む。
+ *
+ * three.js の描画（シェーダーの作成・テクスチャの転送）や expo-gl の endFrameEXP で例外が出ると、
+ * それも React の外（requestAnimationFrame）なので、リリース版ではアプリが落ちる。
+ * ここで捕まえて onError に渡し、以後の描画はやめる（ホームは「もう一度よびだす」の画面になる）。
+ */
+export function guardRender(gl: { render: (...args: never[]) => void }) {
+  const render = gl.render.bind(gl) as (...args: unknown[]) => void;
+  let failed = false;
+  (gl as { render: (...args: unknown[]) => void }).render = (...args: unknown[]) => {
+    if (failed) return;
+    try {
+      render(...args);
+    } catch (e) {
+      failed = true;
+      console.warn("3D render failed", e);
+      if (!reported) {
+        reported = true;
+        handler?.(e);
+      }
+    }
+  };
+}

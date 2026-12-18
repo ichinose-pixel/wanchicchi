@@ -1,0 +1,32 @@
+# 子犬をむかえる → なまえを入れる → 「この子をむかえる」→ ホームの 3D が出るまで。
+# TestFlight 版で落ちていた操作をそのままなぞる（scripts/ci/ios_sim_e2e.sh から犬種ごとに実行）。
+appId: jp.ichinose.wanchicchi
+env:
+  BREED: shiba
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: start
+- tapOn:
+    id: breed-${BREED}
+- tapOn:
+    id: name-input
+- inputText: Pochi
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: welcome
+    direction: DOWN
+- tapOn:
+    id: welcome
+# 3D の準備完了（犬のモデルが出た）まで待つ。失敗の画面（stage-failed）になったら、ここで止まる
+- extendedWaitUntil:
+    visible:
+      id: stage-ready
+    timeout: 120000
+# 犬をなでる（タップ）。描画が続いても落ちないこと
+- tapOn:
+    id: stage-ready
+- assertVisible:
+    id: stage-ready

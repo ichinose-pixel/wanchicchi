@@ -53,7 +53,8 @@
           "backgroundColor": "#FFF4E4"
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withCrashRecorder"
     ],
     "scheme": "wanchicchi",
     "description": "写真のようにリアルな子犬をむかえて育てる、育成アプリ。",

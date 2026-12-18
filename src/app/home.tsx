@@ -386,7 +386,8 @@ export default function Home() {
 
   return (
     <View style={s.root}>
-      <View style={s.stage}>
+      {/* E2E（.maestro/）が 3D の準備完了・失敗を見分ける目印 */}
+      <View style={s.stage} testID={failed3d ? "stage-failed" : worldReady ? "stage-ready" : "stage-loading"}>
         {show3d && model ? (
           // 別の画面を開いている間は 3D を外す（電池の節約。戻ると描き直す）
           focused ? (

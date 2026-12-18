@@ -35,7 +35,7 @@ export default function Create() {
           <Text style={s.body}>みんな生後2か月。本当の時間といっしょに、おとなになっていきます。</Text>
           <View style={s.list}>
             {BREEDS.map((b) => (
-              <Pressable key={b.id} onPress={() => setBreed(b)} style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel={`${b.label}の${b.sex}。${b.catch}`}>
+              <Pressable key={b.id} testID={`breed-${b.id}`} onPress={() => setBreed(b)} style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel={`${b.label}の${b.sex}。${b.catch}`}>
                 <Image source={BREED_ART[b.id]} style={s.thumb} resizeMode="cover" />
                 <View style={s.rowText}>
                   <Text style={s.breed}>{b.label}</Text>
@@ -86,8 +86,8 @@ export default function Create() {
             ))}
           </View>
           <Text style={s.label}>なまえ</Text>
-          <TextInput value={name} onChangeText={setName} placeholder="ちっち" placeholderTextColor="#C2AFA2" style={s.input} maxLength={12} returnKeyType="done" accessibilityLabel="なまえ" onSubmitEditing={welcome} />
-          <Button label="この子をむかえる" onPress={welcome} style={{ marginTop: 10 }} />
+          <TextInput testID="name-input" value={name} onChangeText={setName} placeholder="ちっち" placeholderTextColor="#C2AFA2" style={s.input} maxLength={12} returnKeyType="done" accessibilityLabel="なまえ" onSubmitEditing={welcome} />
+          <Button testID="welcome" label="この子をむかえる" onPress={welcome} style={{ marginTop: 10 }} />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

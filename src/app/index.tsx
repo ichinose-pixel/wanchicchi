@@ -70,7 +70,7 @@ export default function Title() {
           ))}
         </View>
 
-        <Pressable onPress={() => router.push("/create")} accessibilityRole="button" accessibilityLabel="子犬をむかえる" style={({ pressed }) => [s.cta, compact && { marginTop: 14 }, pressed && { transform: [{ scale: 0.97 }] }]}>
+        <Pressable testID="start" onPress={() => router.push("/create")} accessibilityRole="button" accessibilityLabel="子犬をむかえる" style={({ pressed }) => [s.cta, compact && { marginTop: 14 }, pressed && { transform: [{ scale: 0.97 }] }]}>
           <Text style={s.ctaText}>子犬をむかえる</Text>
         </Pressable>
         <Text style={s.breeds}>柴犬・トイプードル・ダックスフンドから選べます</Text>

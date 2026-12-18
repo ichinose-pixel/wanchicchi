@@ -6,7 +6,8 @@ workflows:
   ios-testflight:
     name: wanchicchi TestFlight upload (manual)
     instance_type: mac_mini_m2
-    max_build_duration: 60
+    # シミュレーター用と配布用で 2 回ビルドするため長め（無料枠の分数も多めに使う）
+    max_build_duration: 90
     integrations:
       # Codemagic のチーム設定 → Team integrations → Developer Portal に登録済みのキーの名前。
       # 画面の名前と違う場合は、ここを書き換える（名前は秘密ではない）。
@@ -48,6 +49,10 @@ workflows:
           test -d "$XCODE_PROJECT"
           cd ios && pod install
           test -d "$CM_BUILD_DIR/$XCODE_WORKSPACE"
+      - &sim_e2e
+        name: Simulator E2E (choose puppy -> name -> welcome; must not crash)
+        # 落ちたらここで止まり、署名・配布用ビルド・アップロードには進まない
+        script: bash scripts/ci/ios_sim_e2e.sh
       - name: Apply App Store signing (team Q632QFMNAP)
         script: |
           xcode-project use-profiles --project "$XCODE_PROJECT" --archive-method app-store --custom-export-options='{"testFlightInternalTestingOnly":false}'
@@ -93,7 +98,36 @@ workflows:
           app-store-connect publish --path "${ipa_files[0]}" --altool-retries 1 --api-unauthorized-retries 1 --api-server-error-retries 1
     artifacts:
       - artifacts/ipa/*.ipa
+      - artifacts/e2e/**
       - /tmp/xcodebuild_logs/*.log
+
+  ios-sim-e2e:
+    name: wanchicchi simulator E2E only (manual, no upload)
+    # 直したかどうかを、TestFlight に上げずにシミュレーターだけで確かめる。署名も API キーも使わない
+    instance_type: mac_mini_m2
+    max_build_duration: 50
+    environment:
+      node: 24.19.0
+      xcode: latest
+      cocoapods: default
+      vars:
+        BUNDLE_ID: jp.ichinose.wanchicchi
+        XCODE_WORKSPACE: ios/app.xcworkspace
+        XCODE_SCHEME: app
+    scripts:
+      - name: Install locked dependencies and test
+        script: |
+          set -euo pipefail
+          npm ci --registry=https://registry.npmjs.org
+          npm test
+      - name: Generate iOS project (expo prebuild)
+        script: |
+          set -euo pipefail
+          npx expo prebuild --platform ios --clean --no-install
+          cd ios && pod install
+      - *sim_e2e
+    artifacts:
+      - artifacts/e2e/**
 
   store-metadata:
     name: wanchicchi store metadata (manual)

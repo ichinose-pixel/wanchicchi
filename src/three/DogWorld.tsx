@@ -6,7 +6,7 @@
  * - 日齢に合わせて、大きさと体つき（頭・足・胴の比率）が少しずつ変わる
  */
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
-import { setFrameErrorHandler, useSafeFrame as useFrame } from "./safeFrame";
+import { guardRender, setFrameErrorHandler, useSafeFrame as useFrame } from "./safeFrame";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -90,6 +90,7 @@ export function DogWorld({ model, ageDays, mood, cmd, onPet, onHold, onError, ou
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.0;
+        guardRender(gl);
       }}
       style={{ flex: 1 }}
     >
