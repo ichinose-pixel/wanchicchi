@@ -1,9 +1,11 @@
 /** 3Dモデル（GLB / 埋め込み glTF）の読み込み */
 import { Asset } from "expo-asset";
+import { File, Paths } from "expo-file-system";
 import { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import * as THREE from "three";
-import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { GLTFLoader, type GLTF, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { imageSize } from "./imageSize";
 
 /**
  * 読み込み元（端末上の URI、または組み直した GLB）の置き場。
@@ -59,7 +61,7 @@ export function useGltf<K extends { src: number }>(spec: K, onError?: (e: unknow
  * GLB はそのまま読む。glTF の JSON（バッファを base64 で埋め込んだもの）は、
  * data: URI を通信で読めない環境（ブラウザ版の置き場所など）があるので、手元で GLB に組み直してから読む。
  */
-function parse(src: string | ArrayBuffer): Promise<GLTF> {
+export function parse(src: string | ArrayBuffer): Promise<GLTF> {
   const loader = new GLTFLoader();
   if (Platform.OS === "web") {
     // テクスチャは <img> で読む（blob: への通信を禁じている環境でも読めるように）
@@ -68,7 +70,68 @@ function parse(src: string | ArrayBuffer): Promise<GLTF> {
       return { name: "wanchicchi_img_textures" };
     });
   }
+  if (Platform.OS !== "web") loader.register(nativeImages);
   return typeof src === "string" ? loader.loadAsync(src) : loader.parseAsync(src, "");
+}
+
+/**
+ * 端末（iPhone / Android）での、GLB に埋め込まれた画像（テクスチャ）の読み込み。
+ *
+ * GLTFLoader は埋め込み画像を Blob → blob URL にして読むが、React Native の Blob は ArrayBuffer を扱えず、
+ * react-three-fiber の回避策（Blob をこっそり base64 文字列にして、ネイティブの BlobModule に渡す）を通ることになる。
+ * TestFlight 版で、子犬が出る瞬間に BlobModule などの戻り値なしのネイティブ呼び出しの例外で落ちていたため、
+ * この経路を使わず、画像のバイト列をそのままキャッシュのファイルに書き、expo-gl にファイルの場所を渡す。
+ */
+function nativeImages(parser: GLTFParser) {
+  const p = parser as GLTFParser & {
+    loadImageSource: (sourceIndex: number, loader: THREE.Loader) => Promise<THREE.Texture>;
+    sourceCache: Record<number, Promise<THREE.Texture>>;
+  };
+  const original = p.loadImageSource.bind(p);
+  p.loadImageSource = (sourceIndex, loader) => {
+    const def = parser.json.images?.[sourceIndex] as { bufferView?: number; mimeType?: string } | undefined;
+    if (def?.bufferView === undefined) return original(sourceIndex, loader);
+    let pending = p.sourceCache[sourceIndex];
+    if (!pending) {
+      pending = embeddedImage(parser, def.bufferView, def.mimeType);
+      p.sourceCache[sourceIndex] = pending;
+    }
+    return pending.then((t) => t.clone());
+  };
+  return { name: "wanchicchi_native_images" };
+}
+
+/**
+ * expo-gl に「この画像ファイルを貼る」と伝えるテクスチャ（image.data.localUri を expo-gl が読む）。
+ * isDataTexture を付けると、three.js は DOM の画像としてではなく data をそのまま texImage2D に渡す。
+ * インスタンスに付けると clone() で消えるので、クラスに付ける。
+ */
+export class NativeImageTexture extends THREE.Texture {
+  readonly isDataTexture = true;
+}
+
+async function embeddedImage(parser: GLTFParser, bufferView: number, mimeType = "image/jpeg"): Promise<THREE.Texture> {
+  const bytes = new Uint8Array((await parser.getDependency("bufferView", bufferView)) as ArrayBuffer);
+  const size = imageSize(bytes);
+  if (!size) throw new Error(`unsupported image (${mimeType})`);
+  const ext = mimeType === "image/png" ? "png" : "jpg";
+  const file = new File(Paths.cache, `gltf-${bytes.length}-${checksum(bytes)}.${ext}`);
+  if (!file.exists || file.size !== bytes.length) {
+    file.create({ overwrite: true });
+    await file.write(bytes);
+  }
+  const tex = new NativeImageTexture();
+  tex.image = { data: { localUri: file.uri }, width: size.width, height: size.height };
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** 同じ画像なら同じファイル名にする（毎回書かない）ための簡単な指紋 */
+function checksum(b: Uint8Array): string {
+  let h = 2166136261;
+  const step = Math.max(1, Math.floor(b.length / 4096));
+  for (let i = 0; i < b.length; i += step) h = Math.imul(h ^ b[i], 16777619) >>> 0;
+  return h.toString(16);
 }
 
 function jsonToGlb(json: { buffers: { uri?: string; byteLength: number }[] }): ArrayBuffer {
