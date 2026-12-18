@@ -73,7 +73,8 @@ export default function Create() {
           <View style={s.hero}>
             <Image source={BREED_ART[breed.id]} style={s.fill} resizeMode="cover" />
           </View>
-          <Text style={s.h1}>{breed.label}</Text>
+          {/* 長い犬種名（ミニチュアダックスフンド）が1文字だけ次の行に落ちないよう、少し小さく */}
+          <Text style={[s.h1, breed.label.length > 11 && s.h1Long]}>{breed.label}</Text>
           <Text style={s.sexBig}>{breed.sex}・生後2か月</Text>
           <Text style={s.body}>{breed.blurb}</Text>
           <View style={s.facts}>
@@ -98,6 +99,7 @@ const s = StyleSheet.create({
   scroll: { paddingHorizontal: 24, paddingTop: 8, paddingBottom: 48, gap: 8, maxWidth: 560, width: "100%", alignSelf: "center" },
   step: { fontSize: 12, fontWeight: "800", color: C.sub, letterSpacing: 2, marginTop: 4 },
   h1: { fontSize: 28, lineHeight: 36, fontWeight: "900", color: C.ink },
+  h1Long: { fontSize: 24, lineHeight: 34 },
   body: { fontSize: T.body, lineHeight: 24, color: C.ink },
   list: { marginTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: HAIR },
   row: { flexDirection: "row", gap: 16, alignItems: "center", paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: HAIR },
