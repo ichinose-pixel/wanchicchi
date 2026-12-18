@@ -1,4 +1,5 @@
 import { dayNumber, MILESTONES } from "./milestones";
+import { normalizeBreed } from "./breeds";
 import { findSouvenir, type Souvenir } from "./souvenirs";
 import { decidePersonality, PERSONALITIES } from "./personality";
 import { heightCm, STAGE_DAYS } from "../three/growth";
@@ -60,13 +61,11 @@ export function earn(pet: Pet, n: number, from: "care" | "other" = "other", now 
   return { pet: { ...pet, wallet: { ...w, bones: w.bones + got, care: from === "care" ? w.care + got : w.care } }, got };
 }
 
-export function createPet(name: string, traits: DogTraits, photo: string | null, dogId: string | null = null, now = Date.now()): Pet {
+export function createPet(name: string, traits: DogTraits, photo: string | null, dogId: string | null = "shiba", now = Date.now()): Pet {
   return {
     version: 1,
     name,
-    dogId,
-    // 「はじめて会った日」の写真は、むかえた日にアルバムに入る
-    seen: dogId ? ["baby/base"] : [],
+    dogId: normalizeBreed(dogId),
     traits,
     photo,
     bornAt: now,
@@ -119,13 +118,13 @@ export function migrate(raw: unknown): Pet | null {
   const last = p.lastTick ?? adoptedAt;
   return {
     ...(p as Pet),
-    dogId: p.dogId ?? null,
+    // 写真版の見本の子（ゴールデンなど）や写真から作った子は、いまの犬種に読みかえる
+    dogId: normalizeBreed(p.dogId),
     photo: p.photo ?? null,
     timeOffset: p.timeOffset ?? 0,
     lastWalkAt: p.lastWalkAt ?? 0,
     lastTick: last,
     diary,
-    seen: p.seen ?? (p.dogId ? ["baby/base"] : []),
     counts: { feed: 0, play: 0, pet: 0, bath: 0, walk: 0, treat: 0, ...(p.counts ?? {}) },
     adoptedAt,
     treats: p.treats ?? { day: dayKey(last), n: 0 },
@@ -376,9 +375,6 @@ export function idleLine(pet: Pet, mood: Mood) {
 }
 
 /** 写真をアルバムに入れる */
-export function markSeen(pet: Pet, key: string): Pet {
-  return pet.seen.includes(key) ? pet : { ...pet, seen: [...pet.seen, key] };
-}
 
 /** きょう残っているおやつの数 */
 export function treatsLeft(pet: Pet, now = nowFor(pet)) {

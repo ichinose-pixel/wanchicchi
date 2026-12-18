@@ -2,46 +2,62 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Puppy } from "../components/Puppy";
+import { BREED_ART } from "../components/breedArt";
 import { BackButton, Button } from "../components/ui";
+import { BREEDS, type Breed } from "../lib/breeds";
 import { createPet } from "../lib/game";
 import { usePet } from "../lib/store";
-import { C } from "../lib/theme";
-import { DEMO_DOGS, hasPhotos, pickShot, type DemoDog } from "../media/catalog";
+import { C, HAIR, R, T } from "../lib/theme";
 
 /**
- * 子犬をむかえる。試作では、生成済みの子犬たちから選ぶ（撮影・アップロード不要）。
- * 「思い出の子の写真から生成」は後で、この前段に追加する。
+ * 子犬をむかえる：犬種をえらぶ → なまえをつける。
+ * 「写真から生成」はまだ開発中なので、見せるだけで選べない。
  */
 export default function Create() {
   const { setPet } = usePet();
-  const [dog, setDog] = useState<DemoDog | null>(null);
+  const [breed, setBreed] = useState<Breed | null>(null);
   const [name, setName] = useState("");
 
   const welcome = () => {
-    if (!dog) return;
+    if (!breed) return;
     const n = name.trim() || "ちっち";
-    setPet(createPet(n, dog.traits, null, dog.id));
+    setPet(createPet(n, breed.traits, null, breed.id));
     router.replace("/home");
   };
 
-  if (!dog) {
+  if (!breed) {
     return (
       <SafeAreaView style={s.root}>
         <ScrollView contentContainerStyle={s.scroll}>
-          <BackButton onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
-          <Text style={s.h1}>子犬たちに会いに行こう</Text>
-          <Text style={s.body}>生後2か月の子たちが、新しい家族を待っています。気になる子をタップしてください。</Text>
-          {DEMO_DOGS.map((d) => (
-            <Pressable key={d.id} onPress={() => setDog(d)} style={({ pressed }) => [s.card, pressed && { transform: [{ scale: 0.98 }] }]} accessibilityRole="button" accessibilityLabel={`${d.breed}の${d.sex}`}>
-              <DogPhoto dog={d} size={110} />
-              <View style={s.cardText}>
-                <Text style={s.breed}>{d.breed}</Text>
-                <Text style={s.sex}>{d.sex}・生後2か月</Text>
-                <Text style={s.blurb}>{d.blurb}</Text>
+          <BackButton label="" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
+          <Text style={s.step}>1 / 2</Text>
+          <Text style={s.h1}>どの子をむかえる？</Text>
+          <Text style={s.body}>みんな生後2か月。本当の時間といっしょに、おとなになっていきます。</Text>
+          <View style={s.list}>
+            {BREEDS.map((b) => (
+              <Pressable key={b.id} onPress={() => setBreed(b)} style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel={`${b.label}の${b.sex}。${b.catch}`}>
+                <Image source={BREED_ART[b.id]} style={s.thumb} resizeMode="cover" />
+                <View style={s.rowText}>
+                  <Text style={s.breed}>{b.label}</Text>
+                  <Text style={s.catch}>{b.catch}</Text>
+                  <Text style={s.sex}>{b.sex}・生後2か月</Text>
+                </View>
+                <Text style={s.chev}>›</Text>
+              </Pressable>
+            ))}
+            <View style={[s.row, s.soon]} accessibilityRole="button" accessibilityState={{ disabled: true }} accessibilityLabel="写真から生成。開発中のため、まだ選べません">
+              <View style={[s.thumb, s.soonThumb]}>
+                <Text style={s.soonIcon}>＋</Text>
               </View>
-            </Pressable>
-          ))}
+              <View style={s.rowText}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Text style={[s.breed, { color: C.sub }]}>写真から生成</Text>
+                  <Text style={s.tag}>開発中</Text>
+                </View>
+                <Text style={s.catch}>うちの子の写真から、そっくりな3Dの子をつくる機能を準備しています。</Text>
+              </View>
+            </View>
+          </View>
         </ScrollView>
       </SafeAreaView>
     );
@@ -51,44 +67,54 @@ export default function Create() {
     <SafeAreaView style={s.root}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
-          <BackButton label="ほかの子も見る" onPress={() => setDog(null)} />
-          <DogPhoto dog={dog} size="full" />
-          <Text style={s.h1}>
-            {dog.breed}の{dog.sex}
-          </Text>
-          <Text style={s.body}>{dog.blurb}</Text>
-          <Text style={s.label}>なまえをつけてあげてください</Text>
+          <BackButton label="" onPress={() => setBreed(null)} />
+          <Text style={s.step}>2 / 2</Text>
+          <Image source={BREED_ART[breed.id]} style={s.hero} resizeMode="cover" />
+          <Text style={s.h1}>{breed.label}</Text>
+          <Text style={s.sexBig}>{breed.sex}・生後2か月</Text>
+          <Text style={s.body}>{breed.blurb}</Text>
+          <View style={s.facts}>
+            {breed.facts.map(([k, v], i) => (
+              <View key={k} style={[s.fact, i > 0 && s.factLine]}>
+                <Text style={s.factK}>{k}</Text>
+                <Text style={s.factV}>{v}</Text>
+              </View>
+            ))}
+          </View>
+          <Text style={s.label}>なまえ</Text>
           <TextInput value={name} onChangeText={setName} placeholder="ちっち" placeholderTextColor="#C2AFA2" style={s.input} maxLength={12} returnKeyType="done" accessibilityLabel="なまえ" onSubmitEditing={welcome} />
-          <Button label="この子をむかえる" onPress={welcome} style={{ marginTop: 4 }} />
+          <Button label="この子をむかえる" onPress={welcome} style={{ marginTop: 10 }} />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-function DogPhoto({ dog, size }: { dog: DemoDog; size: number | "full" }) {
-  const shot = hasPhotos(dog.id) ? pickShot(dog.id, 0, "base") : null;
-  const box = size === "full" ? { width: "100%" as const, aspectRatio: 3 / 4, borderRadius: 28 } : { width: size, height: size * (4 / 3), borderRadius: 18 };
-  if (shot) return <Image source={shot.source} style={[box, { backgroundColor: C.wall }]} resizeMode="cover" />;
-  return (
-    <View style={[box, { backgroundColor: C.wall, alignItems: "center", justifyContent: "flex-end", overflow: "hidden" }]}>
-      <Puppy traits={dog.traits} stage={0} mood="normal" size={size === "full" ? 260 : size} uid={`c-${dog.id}-${size}`} />
-    </View>
-  );
-}
-
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
-  scroll: { padding: 20, paddingBottom: 48, gap: 14, maxWidth: 560, width: "100%", alignSelf: "center" },
-  back: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
-  backText: { fontSize: 16, color: C.sub, fontWeight: "700" },
-  h1: { fontSize: 30, lineHeight: 36, fontWeight: "900", color: C.ink },
-  body: { fontSize: 16, lineHeight: 25, color: C.ink },
-  card: { flexDirection: "row", gap: 14, backgroundColor: "#fff", borderRadius: 24, padding: 12, alignItems: "center" },
-  cardText: { flex: 1, gap: 2 },
-  breed: { fontSize: 20, fontWeight: "900", color: C.ink },
-  sex: { fontSize: 14, fontWeight: "700", color: C.accent },
-  blurb: { fontSize: 15, lineHeight: 22, color: C.sub, marginTop: 4 },
-  label: { fontSize: 15, fontWeight: "800", color: C.ink, marginTop: 4 },
-  input: { backgroundColor: "#fff", borderRadius: 14, borderWidth: 2, borderColor: C.line, fontSize: 18, paddingHorizontal: 16, minHeight: 52, color: C.ink },
+  scroll: { paddingHorizontal: 24, paddingTop: 8, paddingBottom: 48, gap: 8, maxWidth: 560, width: "100%", alignSelf: "center" },
+  step: { fontSize: 12, fontWeight: "800", color: C.sub, letterSpacing: 2, marginTop: 4 },
+  h1: { fontSize: 28, lineHeight: 36, fontWeight: "900", color: C.ink },
+  body: { fontSize: T.body, lineHeight: 24, color: C.ink },
+  list: { marginTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: HAIR },
+  row: { flexDirection: "row", gap: 16, alignItems: "center", paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: HAIR },
+  thumb: { width: 96, height: 96, borderRadius: R.m, backgroundColor: C.wall },
+  rowText: { flex: 1, gap: 3 },
+  breed: { fontSize: T.h3 - 1, fontWeight: "900", color: C.ink },
+  catch: { fontSize: T.small, lineHeight: 19, color: C.sub },
+  sex: { fontSize: 12, fontWeight: "700", color: C.ink, opacity: 0.7, marginTop: 2 },
+  chev: { fontSize: 26, color: C.sub, fontWeight: "300" },
+  soon: { opacity: 0.85 },
+  soonThumb: { backgroundColor: "transparent", borderWidth: 1, borderStyle: "dashed", borderColor: "#C9B6A4", alignItems: "center", justifyContent: "center" },
+  soonIcon: { fontSize: 30, color: "#C9B6A4", fontWeight: "300" },
+  tag: { fontSize: 11, fontWeight: "900", color: C.sub, borderWidth: 1, borderColor: C.sub, borderRadius: R.s, paddingHorizontal: 6, paddingVertical: 1, overflow: "hidden" },
+  hero: { width: "100%", aspectRatio: 4 / 3, borderRadius: R.m, backgroundColor: C.wall, marginTop: 6, marginBottom: 8 },
+  sexBig: { fontSize: T.small, fontWeight: "700", color: C.sub, marginBottom: 4 },
+  facts: { flexDirection: "row", marginTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: HAIR, paddingVertical: 12 },
+  fact: { flex: 1, gap: 3, paddingHorizontal: 8 },
+  factLine: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: HAIR },
+  factK: { fontSize: 11, fontWeight: "800", color: C.sub },
+  factV: { fontSize: T.small, fontWeight: "900", color: C.ink },
+  label: { fontSize: 12, fontWeight: "900", color: C.sub, letterSpacing: 2, marginTop: 18 },
+  input: { borderBottomWidth: 2, borderBottomColor: C.ink, fontSize: 22, fontWeight: "800", paddingHorizontal: 2, minHeight: 52, color: C.ink },
 });

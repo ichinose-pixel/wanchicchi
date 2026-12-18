@@ -1,15 +1,16 @@
 import * as Haptics from "expo-haptics";
 import { Redirect, router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Easing, Image, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { UiIcon } from "../components/Icons";
-import { CareButton, Points, RailButton, StatRing, TabBar } from "../components/Hud";
+import { CareButton, glow, Points, RailButton, StatMeters, TabBar } from "../components/Hud";
+import { Coach } from "../components/Coach";
+import { NeedsSheet } from "../components/NeedsSheet";
+import { topNeed } from "../lib/needs";
 import { CameraMode, Flash, Heart } from "../components/StageOverlays";
-import { PhotoStage } from "../components/PhotoStage";
-import { Puppy } from "../components/Puppy";
 import { Button } from "../components/ui";
-import { act, ageDays, clearCelebration, idleLine, markSeen, moodOf, nextStage, nowFor, STAGES, treatsLeft, type ActionId } from "../lib/game";
+import { act, ageDays, clearCelebration, idleLine, moodOf, nextStage, nowFor, STAGES, treatsLeft, type ActionId } from "../lib/game";
 import { GrowthModal, type GrowthShow } from "../components/GrowthModal";
 import { PERSONALITIES } from "../lib/personality";
 import { capToStage, heightCm, STAGE_DAYS } from "../three/growth";
@@ -19,8 +20,7 @@ import { dayNumber, milestoneById } from "../lib/milestones";
 import { requestPermission } from "../lib/notify";
 import { useSettings } from "../lib/settings";
 import { usePet } from "../lib/store";
-import { C, R, SHADOW, SHADOW_S, T } from "../lib/theme";
-import { hasPhotos, pickShot, sceneForMood, type Scene } from "../media/catalog";
+import { C, HAIR, R, T } from "../lib/theme";
 import type { Command } from "../three/brain";
 import { DogWorld, type WorldCommand } from "../three/DogWorld";
 import { modelFor } from "../three/models";
@@ -33,9 +33,6 @@ import { savePhoto } from "../lib/photos";
 import { comeHome } from "../lib/outing";
 import { dailyBonus, giveSnack, itemById } from "../lib/shop";
 import type { Deco } from "../three/Room";
-
-/** お世話のあと数秒だけ見せる場面 */
-const ACTION_SCENE: Record<ActionId, Scene> = { feed: "eat", treat: "happy", play: "play", walk: "walk", bath: "bath", sleep: "sleep", pet: "pet" };
 
 const ACTIONS: { id: ActionId; label: string }[] = [
   { id: "feed", label: "ごはん" },
@@ -64,14 +61,17 @@ export default function Home() {
   const { settings, update } = useSettings();
   const [say, setSay] = useState<string>("");
   const [hearts, setHearts] = useState<number[]>([]);
-  const jump = useRef(new Animated.Value(0)).current;
-  const breathe = useRef(new Animated.Value(0)).current;
   const sayTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [actionScene, setActionScene] = useState<Scene | null>(null);
-  const sceneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const [view3d, setView3d] = useState(true);
   const [failed3d, setFailed3d] = useState<string | null>(null);
+  // 3D をやり直すたびに増やす（Safe3D を作り直す）
+  const [retry3d, setRetry3d] = useState(0);
+  // お世話の道具（下から出る）
+  const [tray, setTray] = useState(false);
+  // ようすの説明
+  const [needsOpen, setNeedsOpen] = useState(false);
+  // できたことのお祝いに使う、その場の写真
+  const [celeShot, setCeleShot] = useState<string | null>(null);
   const fail3d = (e: unknown) => setFailed3d(e instanceof Error ? e.message : String(e));
   const [worldCmd, setWorldCmd] = useState<WorldCommand | null>(null);
   const [sheet, setSheet] = useState<"trick" | "outfit" | null>(null);
@@ -103,20 +103,18 @@ export default function Home() {
   const petRef = useRef(pet);
   petRef.current = pet;
 
-  const photo = !!pet && hasPhotos(pet.dogId);
   // 成長の瞬間を見せるまでは、前の段階の姿（モデルと大きさ）のまま
   const pendingGrow = !!pet && pet.stage > pet.grownSeen;
   const shownStage: Stage = pet ? (growing ? (growing.phase === "sleep" ? growing.from : growing.to) : pendingGrow ? pet.grownSeen : pet.stage) : 0;
   const model = pet ? modelFor(pet.dogId, shownStage) : null;
-  const show3d = !!model && view3d && !failed3d;
+  const show3d = !!model && !failed3d;
   const decoOf = (id: string | null | undefined) => {
     const i = itemById(id);
     return i ? { id: i.id, color: i.color ?? "#ccc", accent: i.accent } : null;
   };
   const deco: Deco | undefined = pet ? { bed: decoOf(pet.room.bed), rug: decoOf(pet.room.rug), toy: decoOf(pet.room.toy) } : undefined;
-  const shot = pet && photo && !show3d ? pickShot(pet.dogId!, pet.stage, actionScene ?? sceneForMood(mood)) : null;
 
-  // 成長の瞬間を始める（3Dのときは演出。写真やイラストのときはお祝いだけ）
+  // 成長の瞬間を始める（3Dのときは演出。3Dが出せないときはお祝いだけ）
   useEffect(() => {
     if (!pet || !focused || !pendingGrow || growing || growShow || pet.celebrate.length) return;
     if (show3d && !worldReady) return;
@@ -214,29 +212,22 @@ export default function Home() {
     speak(r.say, 3500);
     if (r.ok) {
       if (show3d) send({ type: "treat" });
-      hop(true);
       setHearts((h) => [...h, Date.now()]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focused, give, worldReady]);
 
-  // 見た写真をアルバムに入れる
+  // できたことのお祝いが出たら、その場の犬を撮って見せる
+  const celeId = pet?.celebrate[0] ?? null;
   useEffect(() => {
-    if (shot && pet && !pet.seen.includes(shot.key)) setPet((p) => markSeen(p, shot.key));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shot?.key]);
-
-  // 呼吸のようなゆらぎ
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breathe, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.sin), useNativeDriver: native }),
-        Animated.timing(breathe, { toValue: 0, duration: 1400, easing: Easing.inOut(Easing.sin), useNativeDriver: native }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [breathe]);
+    if (!celeId || !worldReady) return;
+    let live = true;
+    capture.current?.(20)?.then((uri) => live && setCeleShot(uri ?? null)).catch(() => {});
+    return () => {
+      live = false;
+      setCeleShot(null);
+    };
+  }, [celeId, worldReady]);
 
   // ときどき話しかけてくる
   useEffect(() => {
@@ -259,14 +250,6 @@ export default function Home() {
     sayTimer.current = setTimeout(() => setSay(""), ms);
   }
 
-  const hop = (big = false) => {
-    jump.setValue(0);
-    Animated.sequence([
-      Animated.timing(jump, { toValue: big ? -34 : -16, duration: 160, easing: Easing.out(Easing.quad), useNativeDriver: native }),
-      Animated.spring(jump, { toValue: 0, friction: 4, useNativeDriver: native }),
-    ]).start();
-  };
-
   const send = (c: Command) => setWorldCmd((w) => ({ n: (w?.n ?? 0) + 1, c }));
 
   const run = (id: ActionId) => {
@@ -280,12 +263,6 @@ export default function Home() {
       else send({ type: id });
     }
     if (r.ok) {
-      hop(id === "play" || id === "walk");
-      if (id !== "sleep") {
-        setActionScene(ACTION_SCENE[id]);
-        clearTimeout(sceneTimer.current);
-        sceneTimer.current = setTimeout(() => setActionScene(null), id === "pet" ? 3000 : 5000);
-      }
       if (id === "pet" || id === "play" || id === "walk") setHearts((h) => [...h, Date.now()]);
       if (native && settings.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     } else if (native && settings.haptics) {
@@ -300,7 +277,6 @@ export default function Home() {
     speak(`${TRICKS.find((t) => t.id === id)!.call}　${r.say}`, 3200);
     if (show3d) send({ type: "trick", trick: r.did });
     if (r.ok) {
-      hop();
       setHearts((h) => [...h, Date.now()]);
     }
     if (native && settings.haptics) Haptics.impactAsync(r.ok ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -326,35 +302,20 @@ export default function Home() {
   const celebrating = pet.celebrate.length ? milestoneById(pet.celebrate[0]) : undefined;
   const totalCare = pet.counts.feed + pet.counts.play + pet.counts.walk + pet.counts.bath + pet.counts.pet;
   const askNotify = !settings.notifyAsked && totalCare >= 3 && Platform.OS !== "web";
-  const happyShot = celebrating && photo ? pickShot(pet.dogId!, pet.stage, "happy") : null;
 
   const answerNotify = async (yes: boolean) => {
     const granted = yes ? await requestPermission().catch(() => false) : false;
     update({ notifyAsked: true, notify: granted });
   };
-  const scaleY = breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 1.025] });
 
   const stageFrom = STAGE_DAYS[shownStage];
   const stageTo = STAGE_DAYS[shownStage + 1];
   const stageProgress = stageTo === undefined ? 1 : Math.max(0, Math.min(1, (days - stageFrom) / (stageTo - stageFrom)));
   const nextText = next ? `「${next.label}」まで あと${next.days < 1 ? `${Math.max(1, Math.round(next.days * 24))}時間` : `${Math.ceil(next.days)}日`}` : "";
   const known = (Object.keys(pet.tricks) as Trick[]).filter((k) => (pet.tricks[k as keyof typeof pet.tricks] ?? 0) >= 4);
-  const night = mood === "sleeping" || mood === "sleepy";
   const hudOn = !camera && !growShow;
-
-  const bubble = say ? (
-    <View style={s.bubble} pointerEvents="none">
-      <Text style={s.bubbleText}>{say}</Text>
-      <View style={s.bubbleTail} />
-    </View>
-  ) : null;
-  const heartLayer = (
-    <View style={s.photoHearts} pointerEvents="none">
-      {hearts.map((h) => (
-        <Heart key={h} onDone={() => setHearts((list) => list.filter((x) => x !== h))} />
-      ))}
-    </View>
-  );
+  const need = topNeed(pet);
+  const coach = !settings.tutorialDone && !camera && !growShow && !celebrating;
 
   return (
     <View style={s.root}>
@@ -362,7 +323,7 @@ export default function Home() {
         {show3d && model ? (
           // 別の画面を開いている間は 3D を外す（電池の節約。戻ると描き直す）
           focused ? (
-            <Safe3D onError={fail3d}>
+            <Safe3D key={retry3d} onError={fail3d}>
               <DogWorld
                 model={model}
                 ageDays={growing?.phase === "wake" || !pendingGrow ? ageDays(pet) : capToStage(ageDays(pet), shownStage)}
@@ -372,6 +333,7 @@ export default function Home() {
                 mood={growing ? "normal" : mood}
                 cmd={worldCmd}
                 onPet={() => run("pet")}
+                onHold={() => setSheet("trick")}
                 onError={fail3d}
                 outfit={pet.outfit}
                 onCapture={onCapture}
@@ -381,106 +343,105 @@ export default function Home() {
               />
             </Safe3D>
           ) : null
-        ) : shot ? (
-          <Pressable style={{ flex: 1 }} onPress={() => run("pet")} accessibilityRole="button" accessibilityLabel={`${pet.name}をなでる`}>
-            <PhotoStage shot={shot} fill />
-          </Pressable>
         ) : (
-          <View style={[s.room, night ? s.night : null]}>
-            <View style={[s.window, night ? { backgroundColor: "#4A5A92" } : null]}>
-              <View style={s.windowBar} />
-              <View style={[s.windowBar, { transform: [{ rotate: "90deg" }] }]} />
-            </View>
-            <View style={s.floor} />
-            <View style={s.rug} />
-            <Pressable onPress={() => run("pet")} accessibilityRole="button" accessibilityLabel={`${pet.name}をなでる`} style={s.pupWrap}>
-              <Animated.View style={{ transform: [{ translateY: jump }, { scaleY }] }}>
-                <Puppy traits={pet.traits} stage={pet.stage} mood={mood} size={230} uid="home" />
-              </Animated.View>
-            </Pressable>
+          <View style={s.fail}>
+            <Text style={s.failH}>{pet.name}をうまく表示できませんでした</Text>
+            <Text style={s.failB}>端末の調子によって、3Dの読み込みに失敗することがあります。{failed3d ? `\n（${failed3d.slice(0, 60)}）` : ""}</Text>
+            <Button
+              label="もう一度よびだす"
+              onPress={() => {
+                setFailed3d(null);
+                setRetry3d((n) => n + 1);
+              }}
+              style={{ alignSelf: "stretch", marginTop: 8 }}
+            />
           </View>
         )}
-        {bubble}
-        {heartLayer}
+        {say && !coach ? (
+          <View style={s.bubble} pointerEvents="none">
+            <Text style={s.bubbleText}>{say}</Text>
+            <View style={s.bubbleTail} />
+          </View>
+        ) : null}
+        <View style={s.hearts} pointerEvents="none">
+          {hearts.map((h) => (
+            <Heart key={h} onDone={() => setHearts((list) => list.filter((x) => x !== h))} />
+          ))}
+        </View>
         {flash ? <Flash key={flash} /> : null}
 
         {hudOn ? (
           <>
-            {/* 上：名前と育ち具合、ようすの輪、メニュー */}
-            <View style={[s.hud, { paddingTop: inset.top + 8 }]} pointerEvents="box-none">
-              <View style={s.nameCard}>
-                <View style={s.nameRow}>
-                  <Text style={s.name} numberOfLines={1}>
-                    {pet.name}
-                  </Text>
-                  <View style={s.stageChip}>
-                    <Text style={s.stageChipText}>{STAGES[shownStage].label}</Text>
-                  </View>
-                </View>
-                <Text style={s.meta} numberOfLines={1}>
-                  うちに来て{together}日目{pet.growthPaused ? "・成長おやすみ中" : ""}
+            {/* 左上：名前と育ち具合。その下に「ようす」。枠は置かず、文字だけ */}
+            <View style={[s.top, { paddingTop: inset.top + 10 }]} pointerEvents="box-none">
+              <View style={s.who} pointerEvents="box-none">
+                <Text style={[s.name, glow]} numberOfLines={1}>
+                  {pet.name}
+                </Text>
+                <Text style={[s.meta, glow]} numberOfLines={1}>
+                  {STAGES[shownStage].label}・うちに来て{together}日目{pet.growthPaused ? "・成長おやすみ中" : ""}
                   {pet.personality && !pendingGrow ? `・${PERSONALITIES[pet.personality].label}` : ""}
                 </Text>
-                {nextText ? (
-                  <View style={s.grow} accessibilityLabel={nextText}>
-                    <View style={s.growTrack}>
-                      <View style={[s.growFill, { width: `${Math.max(6, stageProgress * 100)}%` }]} />
-                    </View>
-                    <Text style={s.growText}>{nextText}</Text>
-                  </View>
-                ) : (
-                  <Text style={s.growText}>なかよし度 {pet.bond}</Text>
-                )}
+                <View style={s.growTrack} accessibilityLabel={nextText || `なかよし度 ${pet.bond}`}>
+                  <View style={[s.growFill, { width: `${Math.max(4, stageProgress * 100)}%` }]} />
+                </View>
+                <Text style={[s.growText, glow]}>{nextText || `なかよし度 ${pet.bond}`}</Text>
+                <View style={{ height: 18 }} />
+                <StatMeters stats={pet.stats} onPress={() => setNeedsOpen(true)} />
               </View>
-              <View style={s.hudRight}>
-                <Pressable onPress={() => router.push("/settings")} style={({ pressed }) => [s.menu, pressed && { transform: [{ scale: 0.93 }] }]} accessibilityRole="button" accessibilityLabel="せってい">
+              <View style={s.topRight}>
+                <Points value={pet.wallet.bones} onPress={() => router.replace("/shop")} />
+                <Pressable onPress={() => router.push("/settings")} style={({ pressed }) => [s.menu, pressed && { opacity: 0.5 }]} accessibilityRole="button" accessibilityLabel="せってい" hitSlop={8}>
                   <UiIcon id="menu" size={24} />
                 </Pressable>
-                <Points value={pet.wallet.bones} onPress={() => router.replace("/shop")} />
               </View>
             </View>
             {toast ? (
-              <View style={[s.toast, { top: inset.top + 118 }]} pointerEvents="none">
-                <UiIcon id="bone" size={20} />
+              <View style={[s.toast, { top: inset.top + 12 }]} pointerEvents="none">
+                <UiIcon id="bone" size={18} color="#fff" />
                 <Text style={s.toastText}>{toast}</Text>
               </View>
             ) : null}
-            <View style={[s.rings, { top: inset.top + 112 }]} pointerEvents="box-none">
-              <StatRing icon="feed" value={pet.stats.hunger} color={C.hunger} label="おなか" />
-              <StatRing icon="pet" value={pet.stats.happy} color={C.happy} label="ごきげん" />
-              <StatRing icon="bath" value={pet.stats.clean} color={C.clean} label="きれい" />
-              <StatRing icon="sleep" value={pet.stats.energy} color={C.energy} label="げんき" />
-            </View>
 
-            {/* 右：道具 */}
-            <View style={[s.railCol, { top: inset.top + 112 }]} pointerEvents="box-none">
-              {show3d ? <RailButton icon="camera" label="カメラ" onPress={() => setCamera(true)} /> : null}
-              <RailButton icon="trick" label="しつけ" onPress={() => setSheet("trick")} />
-              <RailButton icon="outfit" label="きせかえ" onPress={() => setSheet("outfit")} />
-              {photo && model ? (
-                <Pressable
-                  onPress={() => {
-                    setFailed3d(null);
-                    setView3d(!show3d);
-                  }}
-                  style={s.viewSwitch}
-                  accessibilityRole="button"
-                  accessibilityLabel={show3d ? "写真で見る" : "3Dで見る"}
-                >
-                  <Text style={s.viewSwitchText}>{show3d ? "写真で見る" : "3Dで見る"}</Text>
-                </Pressable>
-              ) : null}
-            </View>
-
-            {failed3d && !show3d ? (
-              <Text style={s.failNote} numberOfLines={2}>
-                3Dを表示できませんでした（{failed3d.slice(0, 80)}）
-              </Text>
+            {/* 下：いちばん足りないもののお知らせ → お世話 → カメラ */}
+            {!tray ? (
+              <View style={s.bottom} pointerEvents="box-none">
+                {need ? (
+                  <Pressable onPress={() => run(need.action)} style={({ pressed }) => [s.need, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityLabel={`${need.text}。${actionLabel(need.action)}をする`}>
+                    <View style={[s.needDot, { backgroundColor: C[need.stat] }]} />
+                    <Text style={s.needText}>{need.text}</Text>
+                    <Text style={s.needAct}>{actionLabel(need.action)} ›</Text>
+                  </Pressable>
+                ) : null}
+                <View style={s.bottomRow} pointerEvents="box-none">
+                  <View style={s.side} />
+                  <Pressable onPress={() => setTray(true)} style={({ pressed }) => [s.careBtn, pressed && { opacity: 0.85 }]} accessibilityRole="button" accessibilityLabel="お世話をひらく">
+                    <Text style={s.careBtnText}>お世話</Text>
+                  </Pressable>
+                  <View style={s.side}>{show3d ? <RailButton icon="camera" label="撮る" onPress={() => setCamera(true)} /> : null}</View>
+                </View>
+              </View>
             ) : null}
-            <Text style={s.hint} pointerEvents="none">
-              {show3d ? `${pet.name}をタップでなでる・床をタップで呼ぶ` : "タップでなでる"}
-            </Text>
           </>
+        ) : null}
+
+        {/* お世話の道具。犬が見えたまま、続けてお世話できる */}
+        {tray && hudOn ? (
+          <View style={s.tray}>
+            <View style={s.trayHead}>
+              <Text style={s.trayTitle}>お世話</Text>
+              <Pressable onPress={() => setTray(false)} hitSlop={12} accessibilityRole="button" accessibilityLabel="お世話をとじる">
+                <Text style={s.trayClose}>とじる</Text>
+              </Pressable>
+            </View>
+            <View style={s.trayGrid}>
+              {ACTIONS.map((a) => (
+                <CareButton key={a.id} id={a.id} label={a.label} badge={a.id === "treat" ? String(treats) : undefined} onPress={() => run(a.id)} />
+              ))}
+              <CareButton id="trick" label="しつけ" onPress={() => setSheet("trick")} />
+              <CareButton id="outfit" label="きせかえ" onPress={() => setSheet("outfit")} />
+            </View>
+          </View>
         ) : null}
 
         {camera ? (
@@ -495,39 +456,31 @@ export default function Home() {
             last={lastShot}
           />
         ) : null}
+        {coach ? <Coach name={pet.name} onDone={() => update({ tutorialDone: true })} /> : null}
       </View>
 
       {!camera ? (
         <>
-          {!settings.tutorialDone ? (
-            <View style={s.tip}>
-              <Text style={s.tipH}>{pet.name}との暮らしかた</Text>
-              <Text style={s.tipB}>・{model ? "犬をタップするとなでられます。床をタップすると、そこへ来てくれます" : "写真をタップすると、なでてあげられます"}</Text>
-              <Text style={s.tipB}>・輪が減ってきたら、下のボタンでお世話してあげてね</Text>
-              <Text style={s.tipB}>・本当の時間といっしょに、少しずつ大きくなります。放っておいても、いなくなったりはしません</Text>
-              <Button label="わかった" kind="ghost" onPress={() => update({ tutorialDone: true })} style={{ marginTop: 6, minHeight: 44 }} />
-            </View>
-          ) : askNotify ? (
-            <View style={s.tip}>
-              <Text style={s.tipH}>{pet.name}がおなかをすかせたら、お知らせしますか？</Text>
-              <Text style={s.tipB}>夜（21時〜8時）は鳴らしません。せっていからいつでも変えられます。</Text>
-              <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
-                <Button label="あとで" kind="ghost" style={{ flex: 1, minHeight: 44 }} onPress={() => answerNotify(false)} />
-                <Button label="お知らせする" style={{ flex: 1, minHeight: 44 }} onPress={() => answerNotify(true)} />
+          {askNotify && settings.tutorialDone ? (
+            <View style={s.ask}>
+              <Text style={s.askText}>{pet.name}がおなかをすかせたら、お知らせしますか？（夜は鳴らしません）</Text>
+              <View style={s.askRow}>
+                <Pressable onPress={() => answerNotify(false)} hitSlop={8} accessibilityRole="button">
+                  <Text style={s.askNo}>あとで</Text>
+                </Pressable>
+                <Pressable onPress={() => answerNotify(true)} hitSlop={8} accessibilityRole="button">
+                  <Text style={s.askYes}>お知らせする</Text>
+                </Pressable>
               </View>
             </View>
           ) : null}
-          <View style={s.dock}>
-            {ACTIONS.map((a) => (
-              <CareButton key={a.id} id={a.id} label={a.label} badge={a.id === "treat" ? String(treats) : undefined} onPress={() => run(a.id)} />
-            ))}
-          </View>
           <TabBar current="home" />
         </>
       ) : null}
 
       <TrickSheet pet={pet} days={days} visible={sheet === "trick" && !celebrating} onClose={() => setSheet(null)} onTry={tryTrick} />
       <OutfitSheet pet={pet} visible={sheet === "outfit" && !celebrating} onClose={() => setSheet(null)} onPick={(kind, id) => setPet((p) => ({ ...p, outfit: { ...p.outfit, [kind]: id } }))} />
+      <NeedsSheet name={pet.name} stats={pet.stats} visible={needsOpen && !celebrating} onClose={() => setNeedsOpen(false)} onCare={run} />
 
       <GrowthModal pet={pet} show={growShow} onClose={finishGrow} />
 
@@ -537,13 +490,7 @@ export default function Home() {
             <View style={s.modal} accessibilityViewIsModal>
               <Text style={s.modalKicker}>できたこと</Text>
               <Text style={s.modalH}>{celebrating.title}</Text>
-              {happyShot ? (
-                <View style={s.modalPhoto}>
-                  <Image source={happyShot.source} style={s.modalImg} resizeMode="cover" />
-                </View>
-              ) : (
-                <Puppy traits={pet.traits} stage={pet.stage} mood="happy" size={170} uid="cele" />
-              )}
+              {celeShot ? <Image source={{ uri: celeShot }} style={s.modalImg} resizeMode="cover" /> : <View style={s.modalRule} />}
               <Text style={s.modalB}>{celebrating.text(pet.name)}</Text>
               <Button label="やったね！" style={{ alignSelf: "stretch" }} onPress={() => setPet((p) => clearCelebration(p, celebrating.id))} />
             </View>
@@ -554,60 +501,65 @@ export default function Home() {
   );
 }
 
+const actionLabel = (id: ActionId) => ACTIONS.find((a) => a.id === id)?.label ?? (id === "pet" ? "なでる" : id);
+
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
-  // 犬のいる舞台。画面いっぱいに広げ、下だけ丸める
-  stage: { flex: 1, borderBottomLeftRadius: R.xl, borderBottomRightRadius: R.xl, overflow: "hidden", backgroundColor: "#F4E6D4" },
-  room: { flex: 1, backgroundColor: C.wall, alignItems: "center", justifyContent: "flex-end" },
-  night: { backgroundColor: "#C9C3E8" },
-  window: { position: "absolute", top: 150, left: 26, width: 92, height: 80, borderRadius: 14, backgroundColor: C.sky, borderWidth: 6, borderColor: "#fff", alignItems: "center", justifyContent: "center" },
-  windowBar: { position: "absolute", width: 6, height: "100%", backgroundColor: "#fff" },
-  floor: { position: "absolute", left: 0, right: 0, bottom: 0, height: 120, backgroundColor: C.floor },
-  rug: { position: "absolute", bottom: 40, width: 250, height: 46, borderRadius: 125, backgroundColor: "#FFB59E" },
-  pupWrap: { alignItems: "center", marginBottom: 40 },
+  // 犬のいる部屋。画面いっぱい。角は丸めない
+  stage: { flex: 1, overflow: "hidden", backgroundColor: "#F4E6D4" },
+  fail: { flex: 1, justifyContent: "center", padding: 32, gap: 6, backgroundColor: C.wall },
+  failH: { fontSize: T.h3, fontWeight: "900", color: C.ink },
+  failB: { fontSize: T.small, lineHeight: 20, color: C.sub },
 
-  // 上の表示
-  hud: { position: "absolute", left: 0, right: 0, top: 0, flexDirection: "row", alignItems: "flex-start", paddingHorizontal: 14, gap: 10 },
-  nameCard: { flex: 1, maxWidth: 300, backgroundColor: "rgba(255,255,255,0.94)", borderRadius: R.l, paddingHorizontal: 16, paddingVertical: 10, gap: 2, ...SHADOW_S },
-  nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  name: { fontSize: T.h2 + 2, fontWeight: "900", color: C.ink, flexShrink: 1 },
-  stageChip: { backgroundColor: C.accentSoft, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 2 },
-  stageChipText: { fontSize: T.tiny + 1, fontWeight: "900", color: C.accentDark },
-  meta: { fontSize: T.small - 1, color: C.sub, fontWeight: "700" },
-  grow: { gap: 3, marginTop: 4 },
-  growTrack: { height: 6, borderRadius: 3, backgroundColor: "#F3E4D3", overflow: "hidden" },
-  growFill: { height: 6, borderRadius: 3, backgroundColor: C.accent },
-  growText: { fontSize: T.tiny, fontWeight: "800", color: C.sub },
-  hudRight: { alignItems: "flex-end", gap: 8 },
-  toast: { position: "absolute", alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.ink, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, zIndex: 3, ...SHADOW_S },
+  // 上
+  top: { position: "absolute", left: 0, right: 0, top: 0, flexDirection: "row", alignItems: "flex-start", paddingHorizontal: 18 },
+  who: { flex: 1, gap: 2 },
+  name: { fontSize: 28, fontWeight: "900", color: C.ink, letterSpacing: 0.5 },
+  meta: { fontSize: T.small - 1, color: C.ink, fontWeight: "700", opacity: 0.8 },
+  growTrack: { width: 128, height: 2, backgroundColor: "rgba(59,42,32,0.16)", marginTop: 6 },
+  growFill: { height: 2, backgroundColor: C.accentDark },
+  growText: { fontSize: T.tiny, fontWeight: "700", color: C.ink, opacity: 0.75, marginTop: 2 },
+  topRight: { flexDirection: "row", alignItems: "center", gap: 10 },
+  menu: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  toast: { position: "absolute", alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.ink, borderRadius: R.s, paddingHorizontal: 12, paddingVertical: 7, zIndex: 3 },
   toastText: { fontSize: T.small, fontWeight: "900", color: "#fff" },
-  menu: { width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.94)", alignItems: "center", justifyContent: "center", ...SHADOW_S },
-  rings: { position: "absolute", left: 14, gap: 8 },
-  railCol: { position: "absolute", right: 8, gap: 10, alignItems: "center" },
-  viewSwitch: { minWidth: 44, height: 30, borderRadius: 15, paddingHorizontal: 10, backgroundColor: "rgba(59,42,32,0.55)", alignItems: "center", justifyContent: "center", marginTop: 2 },
-  viewSwitchText: { fontSize: T.tiny + 1, fontWeight: "900", color: "#fff" },
-  failNote: { position: "absolute", bottom: 40, left: 12, right: 12, fontSize: 11, color: "#fff", textShadowColor: "rgba(0,0,0,0.6)", textShadowRadius: 3 },
-  hint: { position: "absolute", bottom: 12, left: 0, right: 0, textAlign: "center", fontSize: T.tiny + 1, fontWeight: "800", color: "#fff", textShadowColor: "rgba(59,42,32,0.55)", textShadowRadius: 4 },
+
+  // 下
+  bottom: { position: "absolute", left: 0, right: 0, bottom: 14, alignItems: "center", gap: 12 },
+  need: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 40, paddingHorizontal: 14, borderRadius: R.m, backgroundColor: "rgba(59,42,32,0.82)" },
+  needDot: { width: 7, height: 7, borderRadius: 4 },
+  needText: { fontSize: T.small, fontWeight: "800", color: "#fff" },
+  needAct: { fontSize: T.small, fontWeight: "900", color: "#FFD3B8", marginLeft: 4 },
+  bottomRow: { flexDirection: "row", alignItems: "center", alignSelf: "stretch", paddingHorizontal: 14 },
+  side: { flex: 1, alignItems: "flex-end" },
+  careBtn: { minWidth: 150, height: 52, borderRadius: R.m, backgroundColor: C.ink, alignItems: "center", justifyContent: "center" },
+  careBtnText: { fontSize: 17, fontWeight: "900", color: "#fff", letterSpacing: 3 },
+
+  tray: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: C.bg, borderTopLeftRadius: R.xl, borderTopRightRadius: R.xl, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 },
+  trayHead: { flexDirection: "row", alignItems: "center", paddingHorizontal: 6, marginBottom: 2 },
+  trayTitle: { flex: 1, fontSize: T.small, fontWeight: "900", color: C.sub, letterSpacing: 2 },
+  trayClose: { fontSize: T.small + 1, fontWeight: "800", color: C.ink },
+  trayGrid: { flexDirection: "row", flexWrap: "wrap" },
 
   // ふきだしとハート
-  photoHearts: { position: "absolute", left: 0, right: 0, top: "45%", alignItems: "center" },
-  bubble: { position: "absolute", top: "34%", alignSelf: "center", maxWidth: "62%", backgroundColor: "#fff", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10, zIndex: 2, ...SHADOW_S },
-  bubbleText: { fontSize: T.body + 1, fontWeight: "800", color: C.ink, textAlign: "center" },
-  bubbleTail: { position: "absolute", bottom: -7, alignSelf: "center", width: 14, height: 14, backgroundColor: "#fff", transform: [{ rotate: "45deg" }] },
+  hearts: { position: "absolute", left: 0, right: 0, top: "45%", alignItems: "center" },
+  bubble: { position: "absolute", top: "33%", alignSelf: "center", maxWidth: "62%", backgroundColor: "#fff", borderRadius: R.l, paddingHorizontal: 14, paddingVertical: 9, zIndex: 2 },
+  bubbleText: { fontSize: T.body, fontWeight: "800", color: C.ink, textAlign: "center" },
+  bubbleTail: { position: "absolute", bottom: -6, alignSelf: "center", width: 12, height: 12, backgroundColor: "#fff", transform: [{ rotate: "45deg" }] },
 
-  // 下：お世話
-  dock: { flexDirection: "row", marginHorizontal: 12, marginTop: 10, marginBottom: 10, paddingVertical: 10, paddingHorizontal: 4, backgroundColor: "#fff", borderRadius: R.l, ...SHADOW_S },
-  tip: { marginHorizontal: 12, marginTop: 10, backgroundColor: "#fff", borderRadius: R.l - 4, padding: 14, gap: 3, ...SHADOW_S },
-  tipH: { fontSize: T.body + 1, fontWeight: "900", color: C.ink, marginBottom: 2 },
-  tipB: { fontSize: T.small, lineHeight: 20, color: C.ink },
-
+  // お知らせの確認（タブの上に細く）
+  ask: { paddingHorizontal: 18, paddingVertical: 10, gap: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: HAIR, backgroundColor: C.bg },
+  askText: { fontSize: T.small, lineHeight: 19, color: C.ink, fontWeight: "700" },
+  askRow: { flexDirection: "row", justifyContent: "flex-end", gap: 22 },
+  askNo: { fontSize: T.small + 1, fontWeight: "800", color: C.sub },
+  askYes: { fontSize: T.small + 1, fontWeight: "900", color: C.accentDark },
 
   // お祝い
   modalBack: { flex: 1, backgroundColor: C.scrim, alignItems: "center", justifyContent: "center", padding: 24 },
-  modal: { backgroundColor: "#fff", borderRadius: 28, padding: 22, alignItems: "center", gap: 10, width: "100%", maxWidth: 400, ...SHADOW },
-  modalKicker: { fontSize: 13, fontWeight: "900", color: C.accent, letterSpacing: 2 },
-  modalH: { fontSize: 24, fontWeight: "900", color: C.ink, textAlign: "center" },
-  modalPhoto: { width: "70%", aspectRatio: 3 / 4, borderRadius: 20, overflow: "hidden", backgroundColor: C.wall },
-  modalImg: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
-  modalB: { fontSize: 16, lineHeight: 25, color: C.ink, textAlign: "center" },
+  modal: { backgroundColor: C.bg, borderRadius: R.xl, padding: 24, alignItems: "center", gap: 10, width: "100%", maxWidth: 400 },
+  modalKicker: { fontSize: 12, fontWeight: "900", color: C.accentDark, letterSpacing: 3 },
+  modalH: { fontSize: 23, fontWeight: "900", color: C.ink, textAlign: "center" },
+  modalImg: { width: "100%", aspectRatio: 4 / 3, borderRadius: R.m, backgroundColor: C.wall },
+  modalRule: { width: 40, height: 2, backgroundColor: C.accent, marginVertical: 4 },
+  modalB: { fontSize: 15, lineHeight: 24, color: C.ink, textAlign: "center" },
 });

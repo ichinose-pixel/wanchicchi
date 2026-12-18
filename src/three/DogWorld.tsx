@@ -1,6 +1,6 @@
 /**
  * 3Dの部屋と犬。犬のふるまいは brain.ts が決め、ここでは描画と、タップの受け付けだけをする。
- * - 犬をタップ → なでる（onPet）
+ * - 犬をタップ → なでる（onPet）・長押し → onHold（しつけのメニュー）
  * - 床をタップ → そこへ呼ぶ
  * - お世話（command）→ ごはん皿へ走る、ボールを取ってくる、泡だらけになってぶるぶる…
  * - 日齢に合わせて、大きさと体つき（頭・足・胴の比率）が少しずつ変わる
@@ -17,6 +17,7 @@ import { useGltf } from "./load";
 import { ADULT_SHAPE, growth, type DogModel } from "./models";
 import type { Stage } from "../lib/types";
 import { addFur, type FurOptions } from "./fur";
+import { recolor } from "./recolor";
 import { food, Room, type Deco } from "./Room";
 import { Outdoor, SKY } from "./Outdoor";
 import type { PlaceId } from "../lib/places";
@@ -45,6 +46,8 @@ type Props = {
   /** 外から頼むこと。n が変わるたびに 1回実行する */
   cmd: WorldCommand | null;
   onPet: () => void;
+  /** 犬を長押ししたとき */
+  onHold?: () => void;
   onError?: (e: unknown) => void;
   /** 首輪とバンダナ */
   outfit?: Outfit;
@@ -58,7 +61,7 @@ type Props = {
   deco?: Deco;
 };
 
-export function DogWorld({ model, ageDays, mood, cmd, onPet, onError, outfit, onCapture, onReady, stage, personality = null, known = [], onEvent, place = null, deco }: Props) {
+export function DogWorld({ model, ageDays, mood, cmd, onPet, onHold, onError, outfit, onCapture, onReady, stage, personality = null, known = [], onEvent, place = null, deco }: Props) {
   // 読み終わったモデルと、その寸法（差し替え中は前のモデルのまま）
   const loaded = useGltf(model, onError);
   // ふるまいはモデルを差し替えても続く（眠っている間に差し替えるので、起きても同じ場所にいる）
@@ -87,7 +90,7 @@ export function DogWorld({ model, ageDays, mood, cmd, onPet, onError, outfit, on
       <Environment night={night} />
       <Lights night={night} outside={outside} />
       {place ? <Outdoor place={place} /> : <Room night={night} deco={deco} />}
-      {loaded ? <World key={String(loaded.spec.src)} gltf={loaded.gltf} spec={loaded.spec} brain={brain} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} outfit={outfit} onEvent={onEvent} onReady={onReady} /> : null}
+      {loaded ? <World key={`${loaded.spec.src}-${loaded.spec.look?.id ?? ""}`} gltf={loaded.gltf} spec={loaded.spec} brain={brain} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} onHold={onHold} outfit={outfit} onEvent={onEvent} onReady={onReady} /> : null}
       {onCapture ? <Camera onCapture={onCapture} /> : null}
     </Canvas>
   );
@@ -180,7 +183,7 @@ const LOOKING: Clip[] = ["idle", "sit", "wag", "lie"];
 /** 足の長さを変えたぶん体を持ち上げる骨（足先） */
 const PAWS = ["handL", "handR", "footL", "footR"];
 
-type Bones = Record<"head" | "neck" | "spine" | "chest" | "forearmL" | "forearmR" | "handL" | "handR" | "shinL" | "shinR" | "footL" | "footR", THREE.Bone | undefined>;
+type Bones = Record<"earL" | "earR" | "head" | "neck" | "spine" | "chest" | "forearmL" | "forearmR" | "handL" | "handR" | "shinL" | "shinR" | "footL" | "footR", THREE.Bone | undefined>;
 
 type WorldProps = {
   gltf: GLTF;
@@ -190,12 +193,13 @@ type WorldProps = {
   mood: Mood;
   cmd: WorldCommand | null;
   onPet: () => void;
+  onHold?: () => void;
   outfit?: Outfit;
   onEvent?: (e: BrainEvent) => void;
   onReady?: () => void;
 };
 
-function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, outfit, onEvent, onReady }: WorldProps) {
+function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, onEvent, onReady }: WorldProps) {
   const dog = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const ball = useRef<THREE.Mesh>(null);
@@ -207,6 +211,8 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, outfit, onEvent, 
   const { size } = growth(ageDays);
   const { camera } = useThree();
 
+  // 犬種ごとの形と色の調整（その犬種のモデルが届くまでの仮）
+  const kind = spec.look;
   const model = useMemo(() => {
     const m = SkeletonUtils.clone(gltf.scene) as THREE.Object3D;
     m.traverse((o) => {
@@ -228,11 +234,13 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, outfit, onEvent, 
         sheenColor: new THREE.Color("#FFD9B0"),
         envMapIntensity: 0.7,
       });
+      if (kind?.ramp) recolor(mesh.material, kind.ramp);
       mesh.raycast = () => {}; // タップは見えない箱で受ける（細かい形との当たり判定は重い）
     });
     const bodies: THREE.SkinnedMesh[] = [];
     m.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && bodies.push(o as THREE.SkinnedMesh));
-    const shells = bodies.flatMap((b) => addFur(b, { ...FUR, scale: spec.length / 0.42 }));
+    const fur: FurOptions = { ...FUR, length: FUR.length * (kind?.fur?.length ?? 1), density: FUR.density * (kind?.fur?.density ?? 1), ramp: kind?.ramp };
+    const shells = bodies.flatMap((b) => addFur(b, { ...fur, scale: spec.length / 0.42 }));
     m.userData.shells = shells;
     return m;
   }, [gltf]);
@@ -243,6 +251,7 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, outfit, onEvent, 
     });
     return out as Bones;
   }, [model]);
+  const ears = useMemo(() => makeEars(bones, kind?.ears, kind?.ramp), [bones, kind]);
   const rest = useMemo(() => {
     // 子犬の体つきのときの、関節の位置（成長で伸ばす元）
     const r: Partial<Record<keyof Bones, number>> = {};
@@ -342,10 +351,13 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, outfit, onEvent, 
 
     // 体つき：頭は小さく、首・胴・足は長く（成長に合わせて）
     const lerp = (a: number) => 1 + (a - 1) * adult;
-    bones.head?.scale.setScalar(lerp(ADULT_SHAPE.head));
-    setLen(bones.head, rest.head, lerp(ADULT_SHAPE.neck));
-    setLen(bones.chest, rest.chest, lerp(ADULT_SHAPE.body));
-    for (const k of ["forearmL", "forearmR", "handL", "handR", "shinL", "shinR", "footL", "footR"] as const) setLen(bones[k], rest[k], lerp(ADULT_SHAPE.leg));
+    const sh = kind?.shape ?? {};
+    bones.head?.scale.setScalar(lerp(ADULT_SHAPE.head) * (sh.head ?? 1));
+    setLen(bones.head, rest.head, lerp(ADULT_SHAPE.neck) * (sh.neck ?? 1));
+    setLen(bones.chest, rest.chest, lerp(ADULT_SHAPE.body) * (sh.body ?? 1));
+    setLen(bones.spine, rest.spine, sh.body ?? 1);
+    for (const k of ["forearmL", "forearmR", "handL", "handR", "shinL", "shinR", "footL", "footR"] as const) setLen(bones[k], rest[k], lerp(ADULT_SHAPE.leg) * (sh.leg ?? 1));
+    // たれ耳：耳の先を、外側の下へ向ける
 
     // 見ている方へ頭を向ける（カメラ＝飼い主の方）
     const toCam = Math.atan2(camera.position.x - b.pos.x, camera.position.z - b.pos.z);
@@ -359,11 +371,14 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, outfit, onEvent, 
     // 首をかしげる（頭の骨は前向きが +Y なので、Y まわりに回すと首をかしげる）
     const tiltLeft = b.fx.tilt - b.t;
     if (tiltLeft > 0 && bones.head) bones.head.rotateY(0.42 * Math.min(1, tiltLeft * 3, (1.6 - tiltLeft) * 4 + 0.2));
+    // たれ耳（頭の向きが決まってから）
+    hangEars(ears, bones.head, b.yaw, b.t, tmp);
 
     // 足を伸ばしたぶん、床にめり込まないよう持ち上げる
     model.updateMatrixWorld(true);
     const after = lowestPaw(bones, tmp.v);
-    const lift = Math.max(0, before - after) / size;
+    // 足が短い犬種は、そのぶん下げる
+    const lift = (kind?.shape?.leg ?? 1) < 1 ? (before - after) / size : Math.max(0, before - after) / size;
     L.lift += (lift - L.lift) * Math.min(1, dt * 10);
 
     // ベッドの上ではクッションの厚みぶん高い
@@ -429,9 +444,32 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, outfit, onEvent, 
     camera.lookAt(L.target);
   });
 
+  // 犬：タップでなでる・長押しで「しつけ」
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout> | null; fired: boolean }>({ timer: null, fired: false });
   const tapDog = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    onPet();
+    const h = hold.current;
+    h.fired = false;
+    if (h.timer) clearTimeout(h.timer);
+    if (!onHold) return onPet();
+    h.timer = setTimeout(() => {
+      h.timer = null;
+      h.fired = true;
+      onHold();
+    }, 550);
+  };
+  const releaseDog = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    const h = hold.current;
+    if (!h.timer) return;
+    clearTimeout(h.timer);
+    h.timer = null;
+    if (!h.fired) onPet();
+  };
+  const leaveDog = () => {
+    const h = hold.current;
+    if (h.timer) clearTimeout(h.timer);
+    h.timer = null;
   };
   const tapFloor = (e: ThreeEvent<PointerEvent>) => {
     brain.current = command(brain.current, { type: "call", at: { x: e.point.x, z: e.point.z } });
@@ -457,7 +495,7 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, outfit, onEvent, 
           </group>
         </group>
         {/* なでる判定（体より少し大きめの透明な箱） */}
-        <mesh position={[0, 0.2 * size, 0]} onPointerDown={tapDog} visible={false}>
+        <mesh position={[0, 0.2 * size, 0]} onPointerDown={tapDog} onPointerUp={releaseDog} onPointerLeave={leaveDog} visible={false}>
           <boxGeometry args={[0.34 * size, 0.44 * size, 0.58 * size]} />
           <meshBasicMaterial />
         </mesh>
@@ -475,7 +513,7 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, outfit, onEvent, 
 const BALL_R = 0.034;
 /** 毛皮の設定（子犬のふわふわの毛。長さはモデルの単位で、全長 0.42 に対して） */
 const FUR: FurOptions = { layers: 14, length: 0.011, density: 1.1 };
-const emptyBones: Record<keyof Bones, true> = { head: true, neck: true, spine: true, chest: true, forearmL: true, forearmR: true, handL: true, handR: true, shinL: true, shinR: true, footL: true, footR: true };
+const emptyBones: Record<keyof Bones, true> = { earL: true, earR: true, head: true, neck: true, spine: true, chest: true, forearmL: true, forearmR: true, handL: true, handR: true, shinL: true, shinR: true, footL: true, footR: true };
 
 /** 骨の付け根の位置を、元の長さの k 倍にする（関節の位置をずらして伸ばす） */
 function setLen(bone: THREE.Bone | undefined, restY: number | undefined, k: number) {
@@ -489,6 +527,65 @@ function rotateWorld(bone: THREE.Bone | undefined, axis: THREE.Vector3, angle: n
   const local = axis.clone().applyQuaternion(t.q.invert());
   t.q2.setFromAxisAngle(local, angle);
   bone.quaternion.premultiply(t.q2);
+}
+
+/** 耳の骨を、外側の下へ向ける（droop が 1 でたれ耳）。動き（耳のぴくぴく）のあとに重ねる */
+type FloppyEar = { mesh: THREE.Mesh; bone: THREE.Bone; side: number };
+
+/** たれ耳を作る（頭の骨の子にする）。元の立ち耳は hangEars で小さくしまう */
+function makeEars(bones: Bones, ears: NonNullable<DogModel["look"]>["ears"], ramp?: [string, string, string]): FloppyEar[] {
+  const { earL, earR } = bones;
+  if (!ears || !earL || !earR || !earL.parent || earL.parent !== earR.parent) return [];
+  const d = earL.position.distanceTo(earR.position);
+  const color = new THREE.Color(ramp ? ramp[1] : "#B9773F");
+  // 顔の毛より少しだけ濃くして、耳の形が見えるように
+  if (ramp) color.lerp(new THREE.Color(ramp[0]), ears.curly ? 0.12 : 0.2);
+  bones.head?.updateMatrixWorld(true);
+  const hx = bones.head ? bones.head.getWorldPosition(new THREE.Vector3()).x : 0;
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0 });
+  return ([
+    [earL, 1],
+    [earR, -1],
+  ] as const).map(([bone, fallback]) => {
+    // 外側（犬の右が +X）。耳は外側へ少しずらして、頭にめり込まないようにする
+    const side = Math.sign(bone.getWorldPosition(new THREE.Vector3()).x - hx) || fallback;
+    const g = new THREE.SphereGeometry(1, 24, 16);
+    g.translate(0, -1, 0);
+    if (ears.curly) {
+      // 巻き毛：表面を小さくでこぼこにする
+      const p = g.attributes.position as THREE.BufferAttribute;
+      const n = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) {
+        n.set(p.getX(i), p.getY(i) + 1, p.getZ(i));
+        const k = 1 + 0.16 * Math.sin(n.x * 9.1 + n.y * 3.3) * Math.sin(n.y * 8.7 - n.z * 5.9) * Math.sin(n.z * 7.3 + n.x * 2.1);
+        p.setXYZ(i, n.x * k, n.y * k - 1, n.z * k);
+      }
+      g.computeVertexNormals();
+    }
+    g.scale((ears.thick * d) / 2, (ears.length * d) / 2, (ears.width * d) / 2);
+    g.translate((side * ears.thick * d) / 2, 0, 0);
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.castShadow = true;
+    mesh.raycast = () => {};
+    mesh.position.copy(bone.position);
+    bone.parent!.add(mesh);
+    return { mesh, bone, side };
+  });
+}
+
+/** たれ耳を、頭の向きにかかわらず下（少し外・少し前）に垂らす。歩くと少しゆれる */
+function hangEars(list: FloppyEar[], head: THREE.Bone | undefined, yaw: number, time: number, t: { v: THREE.Vector3; q: THREE.Quaternion; q2: THREE.Quaternion }) {
+  if (!list.length || !head) return;
+  const yawQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+  for (const e of list) {
+    e.bone.scale.setScalar(0.2);
+    const side = e.side;
+    const sway = Math.sin(time * 2.3 + side) * 0.05;
+    const to = new THREE.Vector3(0.24 * side + sway, -1, 0.1).normalize();
+    const want = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), to).premultiply(yawQ);
+    e.mesh.parent!.getWorldQuaternion(t.q);
+    e.mesh.quaternion.copy(t.q.invert().multiply(want));
+  }
 }
 
 function lowestPaw(bones: Bones, v: THREE.Vector3) {

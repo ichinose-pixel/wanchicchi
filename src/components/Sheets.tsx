@@ -5,9 +5,9 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { canWear, OUTFITS, type OutfitKind } from "../lib/outfits";
 import { mastered, successRate, TRICKS, type TrickId } from "../lib/tricks";
 import type { Pet } from "../lib/types";
-import { C, SHADOW, SHADOW_S } from "../lib/theme";
+import { C, HAIR, R } from "../lib/theme";
 
-function Sheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
+export function Sheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={s.back} onPress={onClose} accessibilityLabel="とじる" />
@@ -19,7 +19,7 @@ function Sheet({ visible, title, onClose, children }: { visible: boolean; title:
             <Text style={s.close}>とじる</Text>
           </Pressable>
         </View>
-        <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 28 }}>{children}</ScrollView>
+        <ScrollView contentContainerStyle={{ gap: 0, paddingBottom: 28 }}>{children}</ScrollView>
       </View>
     </Modal>
   );
@@ -55,7 +55,7 @@ export function TrickSheet({ pet, days, visible, onClose, onTry }: { pet: Pet; d
                 <Text style={s.rowB}>うちに来て{t.minDays}日目から練習できます</Text>
               )}
             </View>
-            <Text style={s.pct}>{open ? `${pct}%` : "🔒"}</Text>
+            <Text style={[s.pct, !open && { color: C.sub, fontSize: 13 }]}>{open ? `${pct}%` : "まだ"}</Text>
           </Pressable>
         );
       })}
@@ -70,7 +70,7 @@ export function OutfitSheet({ pet, visible, onClose, onPick }: { pet: Pet; visib
     <Sheet visible={visible} title="きせかえ" onClose={onClose}>
       <Text style={s.note}>なかよし度が上がると増えます。ショップやガチャでも手に入ります。</Text>
       {(["collar", "bandana"] as OutfitKind[]).map((kind) => (
-        <View key={kind} style={{ gap: 8 }}>
+        <View key={kind}>
           <Text style={s.kind}>{KIND_LABEL[kind]}</Text>
           <View style={s.grid}>
             <Pressable onPress={() => onPick(kind, null)} style={[s.item, pet.outfit[kind] === null && s.on]} accessibilityRole="button" accessibilityLabel={`${KIND_LABEL[kind]}なし`}>
@@ -104,25 +104,25 @@ export function OutfitSheet({ pet, visible, onClose, onPick }: { pet: Pet; visib
 }
 
 const s = StyleSheet.create({
-  back: { flex: 1, backgroundColor: "rgba(59,42,32,0.35)" },
-  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "72%", backgroundColor: C.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 18, paddingTop: 8, ...SHADOW },
-  grab: { alignSelf: "center", width: 44, height: 5, borderRadius: 3, backgroundColor: "#D9C7B4", marginBottom: 8 },
-  head: { flexDirection: "row", alignItems: "center", marginBottom: 6 },
-  title: { flex: 1, fontSize: 20, fontWeight: "900", color: C.ink },
+  back: { flex: 1, backgroundColor: "rgba(59,42,32,0.28)" },
+  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "76%", backgroundColor: C.bg, borderTopLeftRadius: R.xl, borderTopRightRadius: R.xl, paddingHorizontal: 20, paddingTop: 8 },
+  grab: { alignSelf: "center", width: 36, height: 4, borderRadius: 2, backgroundColor: "#D9C7B4", marginBottom: 10 },
+  head: { flexDirection: "row", alignItems: "center", marginBottom: 4, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: HAIR },
+  title: { flex: 1, fontSize: 19, fontWeight: "900", color: C.ink },
   close: { fontSize: 15, fontWeight: "800", color: C.sub },
-  note: { fontSize: 13, color: C.sub },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#fff", borderRadius: 18, padding: 14, minHeight: 64, ...SHADOW_S },
+  note: { fontSize: 13, lineHeight: 19, color: C.sub, paddingVertical: 10 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, minHeight: 64, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: HAIR },
   rowH: { fontSize: 17, fontWeight: "900", color: C.ink },
   rowB: { fontSize: 13, color: C.sub, marginTop: 4 },
-  badge: { fontSize: 12, color: C.accent, fontWeight: "900" },
-  bar: { height: 8, borderRadius: 4, backgroundColor: "#F1E7DB", marginTop: 8, overflow: "hidden" },
-  barIn: { height: 8, borderRadius: 4, backgroundColor: C.happy },
-  pct: { fontSize: 16, fontWeight: "900", color: C.ink, minWidth: 46, textAlign: "right" },
-  kind: { fontSize: 15, fontWeight: "900", color: C.ink, marginTop: 6 },
+  badge: { fontSize: 12, color: C.accentDark, fontWeight: "900" },
+  bar: { height: 3, backgroundColor: "rgba(59,42,32,0.12)", marginTop: 10 },
+  barIn: { height: 3, backgroundColor: C.happy },
+  pct: { fontSize: 16, fontWeight: "900", color: C.ink, minWidth: 46, textAlign: "right", fontVariant: ["tabular-nums"] },
+  kind: { fontSize: 13, fontWeight: "900", color: C.sub, letterSpacing: 1, marginTop: 12, marginBottom: 8 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  item: { width: "31%", backgroundColor: "#fff", borderRadius: 16, padding: 10, alignItems: "center", gap: 6, borderWidth: 2, borderColor: "transparent", ...SHADOW_S },
-  on: { borderColor: C.accent },
-  swatch: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  item: { width: "31%", borderRadius: R.m, paddingVertical: 10, paddingHorizontal: 6, alignItems: "center", gap: 6, borderWidth: 1, borderColor: HAIR },
+  on: { borderColor: C.ink, borderWidth: 2 },
+  swatch: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   dot: { width: 10, height: 10, borderRadius: 5 },
   itemText: { fontSize: 12, fontWeight: "700", color: C.ink, textAlign: "center" },
 });

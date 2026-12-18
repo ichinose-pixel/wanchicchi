@@ -2,16 +2,14 @@ import { Redirect } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Puppy } from "../components/Puppy";
 import { TabBar } from "../components/Hud";
-import { moodOf, STAGES } from "../lib/game";
+import { STAGES } from "../lib/game";
 import type { Stage } from "../lib/types";
 import { MILESTONES } from "../lib/milestones";
 import { usePet } from "../lib/store";
 import { C, SHADOW_S } from "../lib/theme";
 import { deletePhoto, loadPhotos, type Photo } from "../lib/photos";
 import { SOUVENIRS } from "../lib/souvenirs";
-import { allShots, GROUP_LABEL, hasPhotos, SHOT_LABEL, type Group } from "../media/catalog";
 
 const fmt = (t: number) => {
   const d = new Date(t);
@@ -40,9 +38,6 @@ export default function Album() {
   if (!pet) return <Redirect href="/" />;
 
   const c = pet.counts;
-  const photo = hasPhotos(pet.dogId);
-  const shots = photo ? allShots(pet.dogId!) : [];
-  const seen = new Set(pet.seen);
   const got = new Set(pet.milestones);
   const figures: [string, number][] = [
     ["おさんぽ", c.walk],
@@ -108,45 +103,9 @@ export default function Album() {
             ))}
           </View>
         ) : (
-          <Text style={s.rowB}>おうちの画面の右にある「カメラ」で、{pet.name}の写真が撮れます。</Text>
+          <Text style={s.rowB}>おうちの画面の「カメラ」で、{pet.name}の写真が撮れます。</Text>
         )}
 
-        {photo ? (
-          <View style={{ gap: 8 }}>
-            <Text style={s.h2}>
-              写真 {shots.filter((x) => seen.has(x.key)).length} / {shots.length}
-            </Text>
-            <View style={s.grid}>
-              {shots.map((x) => {
-                const [g, sc] = x.key.split("/");
-                const open = seen.has(x.key);
-                return (
-                  <View key={x.key} style={s.cell}>
-                    <View style={[s.cellImg, !open && s.locked]}>
-                      {open ? <Image source={x.source} style={s.cellPhoto} resizeMode="cover" /> : <Text style={s.lockedText}>？</Text>}
-                    </View>
-                    <Text style={s.cellText} numberOfLines={1}>
-                      {open ? `${GROUP_LABEL[g as Group]}・${SHOT_LABEL[sc] ?? sc}` : "まだ見ていない"}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        ) : (
-          <View style={s.compare}>
-            {pet.photo ? (
-              <View style={s.side}>
-                <Image source={{ uri: pet.photo }} style={s.photo} />
-                <Text style={s.caption}>思い出の写真</Text>
-              </View>
-            ) : null}
-            <View style={[s.side, s.stage]}>
-              <Puppy traits={pet.traits} stage={pet.stage} mood={moodOf(pet)} size={pet.photo ? 150 : 200} uid="album" />
-              <Text style={s.caption}>いまの{pet.name}（{STAGES[pet.stage].label}）</Text>
-            </View>
-          </View>
-        )}
 
         <Text style={s.h2}>
           おみやげ図鑑 {SOUVENIRS.filter((x) => pet.souvenirs[x.id]).length} / {SOUVENIRS.length}
@@ -275,11 +234,6 @@ const s = StyleSheet.create({
   backText: { fontSize: 16, color: C.sub, fontWeight: "700" },
   h1: { fontSize: 28, fontWeight: "900", color: C.ink, marginTop: 4 },
   h2: { fontSize: 18, fontWeight: "900", color: C.ink, marginTop: 8 },
-  compare: { flexDirection: "row", gap: 12 },
-  side: { flex: 1, alignItems: "center", gap: 6 },
-  stage: { backgroundColor: C.wall, borderRadius: 20, paddingVertical: 8, justifyContent: "flex-end" },
-  photo: { width: "100%", aspectRatio: 1, borderRadius: 20 },
-  caption: { fontSize: 13, fontWeight: "700", color: C.sub, textAlign: "center" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   cell: { width: "31.5%", gap: 4 },
   cellImg: { width: "100%", aspectRatio: 3 / 4, borderRadius: 14, overflow: "hidden", backgroundColor: "#EFE2D2" },

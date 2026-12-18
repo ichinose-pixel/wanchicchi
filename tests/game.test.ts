@@ -143,7 +143,6 @@ describe("保存データ", () => {
     delete old.milestones;
     delete old.celebrate;
     delete old.visits;
-    delete old.seen;
     delete old.tricks;
     delete old.souvenirs;
     delete old.outfit;
@@ -218,9 +217,13 @@ describe("昼と夜", () => {
   });
 });
 
-describe("アルバム", () => {
-  it("むかえた日に「はじめて会った日」の写真が入る", () => {
-    assert.deepEqual(newPet().seen, ["baby/base"]);
-    assert.deepEqual(createPet("x", PRESETS[0].traits, null, null).seen, []);
+describe("犬種", () => {
+  it("選べるのは3Dで暮らせる3種。前の版の写真の子や、犬種のない子は柴犬として読みこむ", () => {
+    assert.equal(createPet("x", PRESETS[0].traits, null, "dachshund").dogId, "dachshund");
+    assert.equal(createPet("x", PRESETS[0].traits, null, null).dogId, "shiba");
+    const old = { ...newPet(), dogId: "golden", seen: ["baby/base"] } as unknown;
+    assert.equal(migrate(old)!.dogId, "shiba");
+    const poodle = { ...newPet(), dogId: "poodle" } as unknown;
+    assert.equal(migrate(poodle)!.dogId, "poodle");
   });
 });

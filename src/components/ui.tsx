@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
-import { C, R, SHADOW_S } from "../lib/theme";
+import { C, HAIR, R } from "../lib/theme";
 
 type BtnProps = PressableProps & { label: string; kind?: "primary" | "ghost"; style?: StyleProp<ViewStyle> };
 
@@ -57,17 +57,17 @@ export function BackButton({ label = "もどる", onPress }: { label?: string; o
 
 const s = StyleSheet.create({
   back: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start" },
-  backDot: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", ...SHADOW_S },
-  backArrow: { fontSize: 26, lineHeight: 28, color: C.ink, fontWeight: "700", marginTop: -3, marginLeft: -2 },
+  backDot: { width: 32, height: 40, alignItems: "flex-start", justifyContent: "center" },
+  backArrow: { fontSize: 34, lineHeight: 36, color: C.ink, fontWeight: "400", marginTop: -4 },
   backText: { fontSize: 15, color: C.sub, fontWeight: "800" },
-  btn: { backgroundColor: C.accent, borderRadius: 999, minHeight: 54, paddingHorizontal: 24, alignItems: "center", justifyContent: "center", boxShadow: "0px 4px 0px #E85E3D" },
-  ghost: { backgroundColor: "#fff", borderWidth: 2, borderColor: C.line, boxShadow: "none" },
-  btnText: { color: "#fff", fontSize: 17, fontWeight: "800" },
+  btn: { backgroundColor: C.ink, borderRadius: R.m, minHeight: 54, paddingHorizontal: 24, alignItems: "center", justifyContent: "center" },
+  ghost: { backgroundColor: "transparent", borderWidth: 1, borderColor: HAIR },
+  btnText: { color: "#fff", fontSize: 16, fontWeight: "800", letterSpacing: 0.5 },
   stat: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 140 },
   statLabel: { fontSize: 13, fontWeight: "700", color: C.ink, width: 62 },
   track: { flex: 1, height: 12, borderRadius: 6, backgroundColor: "#F4E6D6", overflow: "hidden" },
   fill: { height: "100%", borderRadius: 6 },
-  chip: { minHeight: 44, minWidth: 44, borderRadius: 999, borderWidth: 2, borderColor: C.line, backgroundColor: "#fff", paddingHorizontal: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  chip: { minHeight: 44, minWidth: 44, borderRadius: R.m, borderWidth: 1, borderColor: C.line, backgroundColor: "#fff", paddingHorizontal: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
   chipOn: { backgroundColor: C.ink, borderColor: C.ink },
   chipText: { fontSize: 15, fontWeight: "700", color: C.ink },
   swatch: { width: 28, height: 28, borderRadius: 14, borderWidth: 1, borderColor: "rgba(0,0,0,0.15)" },

@@ -7,7 +7,7 @@ import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { RailButton } from "../components/Hud";
+import { glow, RailButton } from "../components/Hud";
 import { UiIcon } from "../components/Icons";
 import { CameraMode, Flash, Heart } from "../components/StageOverlays";
 import { Button } from "../components/ui";
@@ -17,7 +17,7 @@ import { savePhoto } from "../lib/photos";
 import { placeById, type PlaceId } from "../lib/places";
 import { useSettings } from "../lib/settings";
 import { usePet } from "../lib/store";
-import { C, R, SHADOW, SHADOW_S, T } from "../lib/theme";
+import { C, R, T } from "../lib/theme";
 import type { BrainEvent, Command, Trick } from "../three/brain";
 import { DogWorld, type Capture, type WorldCommand } from "../three/DogWorld";
 import { modelFor } from "../three/models";
@@ -169,25 +169,25 @@ export default function Outside() {
         <>
           <View style={[s.top, { paddingTop: inset.top + 8 }]} pointerEvents="box-none">
             <View style={s.placeCard}>
-              <Text style={s.placeLabel}>{place.label}</Text>
+              <Text style={[s.placeLabel, glow]}>{place.label}</Text>
               <View style={s.findRow} accessibilityLabel={`おみやげ ${finds}/${FINDS_PER_OUTING}`}>
                 {Array.from({ length: FINDS_PER_OUTING }, (_, i) => (
                   <View key={i} style={[s.findDot, i < finds && s.findOn]} />
                 ))}
-                <Text style={s.findText}>おみやげ {finds}/{FINDS_PER_OUTING}</Text>
+                <Text style={[s.findText, glow]}>おみやげ {finds}/{FINDS_PER_OUTING}</Text>
               </View>
             </View>
             <Pressable onPress={home} style={({ pressed }) => [s.homeBtn, pressed && { transform: [{ scale: 0.95 }] }]} accessibilityRole="button" accessibilityLabel="おうちに帰る">
-              <UiIcon id="home" size={22} active />
-              <Text style={s.homeText}>帰る</Text>
+              <UiIcon id="home" size={22} />
+              <Text style={[s.homeText, glow]}>帰る</Text>
             </Pressable>
           </View>
           <View style={[s.rail, { top: inset.top + 92 }]} pointerEvents="box-none">
-            <RailButton icon="camera" label="カメラ" onPress={() => setCamera(true)} />
+            <RailButton icon="camera" label="撮る" onPress={() => setCamera(true)} />
             <RailButton icon="play" label="ボール" onPress={() => run("play")} />
           </View>
-          <Text style={[s.hint, { bottom: inset.bottom + 14 }]} pointerEvents="none">
-            床をタップで呼ぶ・{pet.name}をタップでなでる。においをかいでいると、何か見つけるかも
+          <Text style={[s.hint, glow, { bottom: inset.bottom + 14 }]} pointerEvents="none">
+            においをかいでいると、何か見つけるかも
           </Text>
         </>
       ) : (
@@ -223,24 +223,24 @@ const s = StyleSheet.create({
   blockedH: { fontSize: T.h2, fontWeight: "900", color: C.ink, textAlign: "center" },
   blockedB: { fontSize: T.body, color: C.sub, textAlign: "center", lineHeight: 23 },
   top: { position: "absolute", left: 0, right: 0, top: 0, flexDirection: "row", alignItems: "flex-start", gap: 10, paddingHorizontal: 14 },
-  placeCard: { flex: 1, maxWidth: 280, backgroundColor: "rgba(255,255,255,0.94)", borderRadius: R.l, paddingHorizontal: 16, paddingVertical: 10, gap: 6, ...SHADOW_S },
-  placeLabel: { fontSize: T.h3 + 1, fontWeight: "900", color: C.ink },
+  placeCard: { flex: 1, maxWidth: 280, paddingHorizontal: 4, gap: 6 },
+  placeLabel: { fontSize: 26, fontWeight: "900", color: C.ink },
   findRow: { flexDirection: "row", alignItems: "center", gap: 5 },
-  findDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: "#EFE2D2" },
+  findDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "rgba(59,42,32,0.2)" },
   findOn: { backgroundColor: C.gold },
-  findText: { fontSize: T.tiny + 1, fontWeight: "800", color: C.sub, marginLeft: 4 },
-  homeBtn: { flexDirection: "row", alignItems: "center", gap: 6, height: 44, paddingHorizontal: 14, borderRadius: 22, backgroundColor: "#fff", ...SHADOW_S },
+  findText: { fontSize: T.tiny + 1, fontWeight: "800", color: C.ink, marginLeft: 4 },
+  homeBtn: { flexDirection: "row", alignItems: "center", gap: 6, height: 44, paddingHorizontal: 6 },
   homeText: { fontSize: T.small, fontWeight: "900", color: C.ink },
   rail: { position: "absolute", right: 8, gap: 10 },
-  hint: { position: "absolute", left: 16, right: 16, textAlign: "center", fontSize: T.tiny + 1, fontWeight: "800", color: "#fff", textShadowColor: "rgba(59,42,32,0.6)", textShadowRadius: 4 },
-  bubble: { position: "absolute", top: "34%", alignSelf: "center", maxWidth: "62%", backgroundColor: "#fff", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10, zIndex: 2, ...SHADOW_S },
+  hint: { position: "absolute", left: 16, right: 16, textAlign: "center", fontSize: T.tiny + 1, fontWeight: "800", color: C.ink },
+  bubble: { position: "absolute", top: "33%", alignSelf: "center", maxWidth: "62%", backgroundColor: "#fff", borderRadius: R.l, paddingHorizontal: 14, paddingVertical: 9, zIndex: 2 },
   bubbleText: { fontSize: T.body + 1, fontWeight: "800", color: C.ink, textAlign: "center" },
   bubbleTail: { position: "absolute", bottom: -7, alignSelf: "center", width: 14, height: 14, backgroundColor: "#fff", transform: [{ rotate: "45deg" }] },
   hearts: { position: "absolute", left: 0, right: 0, top: "45%", alignItems: "center" },
-  toast: { position: "absolute", left: 16, right: 16, backgroundColor: "#fff", borderRadius: R.l, padding: 16, gap: 4, alignItems: "center", ...SHADOW },
+  toast: { position: "absolute", left: 16, right: 16, backgroundColor: C.bg, borderRadius: R.xl, padding: 18, gap: 4, alignItems: "center" },
   toastKicker: { fontSize: T.small - 1, fontWeight: "900", color: C.accent, letterSpacing: 1 },
   toastH: { fontSize: T.h2, fontWeight: "900", color: C.ink },
   toastB: { fontSize: T.small + 1, color: C.ink, textAlign: "center", lineHeight: 21 },
-  toastBtn: { marginTop: 6, backgroundColor: C.accent, borderRadius: 999, paddingHorizontal: 28, minHeight: 44, justifyContent: "center" },
+  toastBtn: { marginTop: 8, backgroundColor: C.ink, borderRadius: R.m, paddingHorizontal: 28, minHeight: 44, justifyContent: "center" },
   toastBtnText: { color: "#fff", fontWeight: "900", fontSize: T.body },
 });

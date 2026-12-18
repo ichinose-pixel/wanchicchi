@@ -23,8 +23,8 @@ export type DiaryEntry = { at: number; text: string };
 export type Pet = {
   version: 1;
   name: string;
-  /** デモの子の ID（src/media/catalog.ts）。null ならイラスト表示 */
-  dogId?: string | null;
+  /** 犬種（src/lib/breeds.ts の id）。3Dのモデルもこれで決まる */
+  dogId: string;
   traits: DogTraits;
   /** 取り込んだ元写真（縮小済み data URI） */
   photo: string | null;
@@ -43,8 +43,6 @@ export type Pet = {
   stage: Stage;
   counts: Counts;
   diary: DiaryEntry[];
-  /** アルバムに入った写真のキー（例 baby/eat） */
-  seen: string[];
   /** うちに来た日時（成長を止めても動かない） */
   adoptedAt: number;
   /** その日のおやつ回数 */

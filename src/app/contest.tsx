@@ -15,10 +15,8 @@ import { dayKey, nowFor } from "../lib/game";
 import { loadPhotos, type Photo } from "../lib/photos";
 import { usePet } from "../lib/store";
 import { C, R, SHADOW, SHADOW_S, T } from "../lib/theme";
-import type { Stage } from "../lib/types";
-import { pickShot } from "../media/catalog";
+import { BREED_ART } from "../components/breedArt";
 
-const STAGE_OF: Record<Entry["group"], Stage> = { baby: 0, young: 2, adult: 3 };
 
 export default function Contest() {
   const { ready, pet, setPet } = usePet();
@@ -115,7 +113,6 @@ export default function Contest() {
             e={e}
             rank={i + 1}
             liked={likes.includes(e.id)}
-            scene={theme.scene}
             onLike={() => {
               const r = like(pet, e.id);
               if (!r.ok) return say(likes.length >= LIKES_PER_DAY ? "今日のいいねは終わり。また明日！" : "もう いいねしたよ");
@@ -194,15 +191,14 @@ function Trophy() {
   );
 }
 
-function Row({ e, rank, liked, onLike, scene }: { e: Entry; rank: number; liked: boolean; onLike: () => void; scene: Parameters<typeof pickShot>[2] }) {
-  const shot = e.mine ? null : pickShot(e.dog, STAGE_OF[e.group], scene);
+function Row({ e, rank, liked, onLike }: { e: Entry; rank: number; liked: boolean; onLike: () => void }) {
   const medal = rank === 1 ? "#FFB627" : rank === 2 ? "#B9C3CF" : rank === 3 ? "#D99A6C" : null;
   return (
     <View style={[s.row, e.mine && s.rowMine]}>
       <View style={[s.rankBadge, medal ? { backgroundColor: medal } : null]}>
         <Text style={[s.rankText, medal ? { color: "#fff" } : null]}>{rank}</Text>
       </View>
-      {e.mine && e.uri ? <Image source={{ uri: e.uri }} style={s.thumb} /> : shot ? <Image source={shot.source} style={s.thumb} /> : <View style={s.thumb} />}
+      {e.mine && e.uri ? <Image source={{ uri: e.uri }} style={s.thumb} /> : <Image source={BREED_ART[e.dog]} style={s.thumb} />}
       <View style={{ flex: 1 }}>
         <Text style={s.rowH} numberOfLines={1}>
           {e.name}

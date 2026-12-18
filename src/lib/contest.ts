@@ -4,6 +4,7 @@
  * 今は他の人の作品と票は「サンプル」（この端末の中で作るもの）。サーバーをつなげば本物の投稿・投票にできるよう、
  * 見せ方（entries / ranking）と点の数え方をここに分けておく。
  */
+import { normalizeBreed, type BreedId } from "./breeds";
 import { dayKey, earn, nowFor } from "./game";
 import type { Pet } from "./types";
 
@@ -33,11 +34,11 @@ export const weekStart = (week: number) => {
 export const themeFor = (week: number) => THEMES[((week % THEMES.length) + THEMES.length) % THEMES.length];
 
 /** 応募作品（自分のもの以外はサンプル） */
-export type Entry = { id: string; name: string; owner: string; dog: "shiba" | "poodle" | "golden"; group: "baby" | "young" | "adult"; votes: number; mine?: boolean; uri?: string };
+export type Entry = { id: string; name: string; owner: string; dog: BreedId; group: "baby" | "young" | "adult"; votes: number; mine?: boolean; uri?: string };
 
 const NAMES = ["むぎ", "こたろう", "ラテ", "あずき", "ハル", "もも", "ジロー", "きなこ", "ココ", "テツ", "ソラ", "まる", "ベル", "ちくわ"];
 const OWNERS = ["さくらさん", "ゆうたさん", "みかさん", "けんさん", "なつさん", "りょうさん", "あやさん", "しょうさん", "えみさん", "たくさん"];
-const DOGS: Entry["dog"][] = ["shiba", "poodle", "golden"];
+const DOGS: Entry["dog"][] = ["shiba", "poodle", "dachshund"];
 const GROUPS: Entry["group"][] = ["baby", "young", "adult"];
 
 function seeded(seed: number) {
@@ -88,7 +89,7 @@ export function myVotes(pet: Pet, now: number) {
 export function ranking(pet: Pet, week: number, now: number): Entry[] {
   const list = sampleEntries(week, now, pet.contestLikes.day === dayKey(now) ? pet.contestLikes.ids : []);
   const c = pet.contest;
-  if (c && c.week === week) list.push({ id: "mine", name: pet.name, owner: "あなた", dog: "shiba", group: "baby", votes: myVotes(pet, now), mine: true, uri: c.uri });
+  if (c && c.week === week) list.push({ id: "mine", name: pet.name, owner: "あなた", dog: normalizeBreed(pet.dogId), group: "baby", votes: myVotes(pet, now), mine: true, uri: c.uri });
   return list.sort((a, b) => b.votes - a.votes);
 }
 
