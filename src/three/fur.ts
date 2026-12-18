@@ -57,7 +57,10 @@ export function addFur(body: THREE.SkinnedMesh, opt: FurOptions) {
           diffuseColor.rgb *= mix(0.7, 1.06, uH);`,
         );
     };
-    mat.customProgramCacheKey = () => `fur${i}-${opt.scale ?? 1}`;
+    // 層ごとに違うのは uniform（uH）の値だけなので、シェーダーは全層で1つを共有する。
+    // 層ごとに別のキーにすると、最初の1コマで14本の重いシェーダーをまとめてコンパイルすることになり、
+    // iPhone の OpenGL ドライバーでは落ちる原因になりうる（three.js は uniform を材質ごとに持つので見た目は同じ）
+    mat.customProgramCacheKey = () => `fur-${opt.scale ?? 1}`;
     const shell = new THREE.SkinnedMesh(body.geometry, mat);
     shell.bind(body.skeleton, body.bindMatrix);
     shell.position.copy(body.position);

@@ -2,7 +2,7 @@
  * 部屋：フローリング、しっくいの壁、窓とカーテン、ラグ、犬用ベッド、ごはん皿、観葉植物、棚、絵。
  * 寸法はメートル。物の置き場所は brain.ts の ROOM と合わせる。
  */
-import { useFrame } from "@react-three/fiber";
+import { useSafeFrame as useFrame } from "./safeFrame";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { ROOM } from "./brain";

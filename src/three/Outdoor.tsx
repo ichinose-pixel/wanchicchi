@@ -3,7 +3,7 @@
  * 犬が動ける範囲と、よけて通る物の位置は部屋と同じ（brain.ts の ROOM）。
  * 部屋でベッド・ごはん皿・植物・棚があった場所に、ベンチ・水飲み・木・岩などを置く。
  */
-import { useFrame } from "@react-three/fiber";
+import { useSafeFrame as useFrame } from "./safeFrame";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { PlaceId } from "../lib/places";

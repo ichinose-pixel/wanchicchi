@@ -5,7 +5,8 @@
  * - お世話（command）→ ごはん皿へ走る、ボールを取ってくる、泡だらけになってぶるぶる…
  * - 日齢に合わせて、大きさと体つき（頭・足・胴の比率）が少しずつ変わる
  */
-import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
+import { setFrameErrorHandler, useSafeFrame as useFrame } from "./safeFrame";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -63,6 +64,11 @@ type Props = {
 export function DogWorld({ model, ageDays, mood, cmd, onPet, onHold, onError, outfit, onCapture, onReady, stage, personality = null, known = [], onEvent, place = null, deco }: Props) {
   // 読み終わったモデルと、その寸法（差し替え中は前のモデルのまま）
   const loaded = useGltf(model, onError);
+  // 毎コマの処理で起きた例外は、アプリを落とさずに onError へ（safeFrame.ts）
+  useEffect(() => {
+    setFrameErrorHandler((e) => onError?.(e));
+    return () => setFrameErrorHandler(null);
+  }, [onError]);
   // ふるまいはモデルを差し替えても続く（眠っている間に差し替えるので、起きても同じ場所にいる）
   const outside = !!place;
   const brain = useRef<BrainState>(createBrain(outside ? "normal" : mood, growth(ageDays).size, { stage, personality, known, outside }));
@@ -75,7 +81,9 @@ export function DogWorld({ model, ageDays, mood, cmd, onPet, onHold, onError, ou
   const night = !outside && (mood === "sleeping" || mood === "sleepy");
   return (
     <Canvas
-      shadows={{ type: THREE.VSMShadowMap }}
+      // VSM は影をぼかすために半精度の浮動小数の描画先と、重いぼかしのシェーダーを使う。
+      // iPhone（expo-gl の OpenGL ES）では負担が大きく不安定になりうるので、端末では PCF のやわらかい影にする
+      shadows={{ type: Platform.OS === "web" ? THREE.VSMShadowMap : THREE.PCFSoftShadowMap }}
       dpr={[1, 2]}
       camera={{ position: [0, 0.8, 1.7], fov: 42, near: 0.05, far: 30 }}
       gl={{ antialias: true }}
