@@ -1,5 +1,5 @@
 import { dayNumber, MILESTONES } from "./milestones";
-import { normalizeBreed } from "./breeds";
+import { heightOf, normalizeBreed } from "./breeds";
 import { findSouvenir, type Souvenir } from "./souvenirs";
 import { decidePersonality, PERSONALITIES } from "./personality";
 import { heightCm, STAGE_DAYS } from "../three/growth";
@@ -90,7 +90,7 @@ export function createPet(name: string, traits: DogTraits, photo: string | null,
     outfit: { collar: "collar-red", bandana: null },
     grownSeen: 0,
     personality: null,
-    heights: [{ at: now, day: 1, cm: heightCm(0) }],
+    heights: [{ at: now, day: 1, cm: heightCm(0, heightOf(dogId)) }],
     outing: null,
     placeVisits: {},
     wallet: { bones: START_BONES, day: dayKey(now), care: 0, bonusDay: dayKey(now) },
@@ -232,7 +232,7 @@ export function grow(pet: Pet, now = nowFor(pet)): Pet {
       for (let w = have; w <= weeks; w++) {
         const at = next.adoptedAt + w * 7 * DAY;
         const ageThen = age - (now - at) / DAY;
-        marks.push({ at, day: w * 7 + 1, cm: heightCm(Math.max(0, ageThen)) });
+        marks.push({ at, day: w * 7 + 1, cm: heightCm(Math.max(0, ageThen), heightOf(next.dogId)) });
       }
       next = { ...next, heights: marks };
     }

@@ -8,6 +8,8 @@ import { outfitById } from "../lib/outfits";
 
 /** 柴犬の子犬モデルの首の骨の長さ。輪の太さなどはこれを基準に大きさをそろえる */
 const BASE_NECK = 0.0614;
+/** 柴犬の子犬モデルの首の太さ（半径）。体から測れたときは、輪の太さをこれを基準にそろえる */
+const BASE_GIRTH = 0.06;
 
 type Neck = { center: THREE.Vector3; axis: THREE.Vector3; radius: number; u: number };
 
@@ -21,6 +23,35 @@ export function neckFrom(neckStart: THREE.Vector3, neckEnd: THREE.Vector3): Neck
   const axis = dir.clone().normalize();
   const center = neckStart.clone().addScaledVector(dir, 0.3).add(new THREE.Vector3(0, -0.26 * L, 0.38 * L));
   return { center, axis, radius: 1.29 * L, u: L / BASE_NECK };
+}
+
+/**
+ * 首の骨の長さは犬種で大きく違う（ダックスは長い）ので、骨だけから決めると首輪が首から外れる。
+ * 首の骨の 3割の位置で体を輪切りにし、背中側と のど側の表面のまん中を中心、その半分を太さにする。
+ * 測れないときは骨から決めた値のまま。
+ */
+export function fitToMesh(body: THREE.SkinnedMesh, start: THREE.Vector3, end: THREE.Vector3, guess: Neck): Neck {
+  const pos = body.geometry.getAttribute("position");
+  const dir = new THREE.Vector3().subVectors(end, start);
+  const L = dir.length();
+  const axis = dir.clone().normalize();
+  const p = start.clone().addScaledVector(dir, 0.3);
+  const e2 = new THREE.Vector3().crossVectors(axis, new THREE.Vector3(1, 0, 0)).normalize();
+  const v = new THREE.Vector3();
+  let lo = Infinity;
+  let hi = -Infinity;
+  let n = 0;
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(body.bindMatrix).sub(p);
+    if (Math.abs(v.dot(axis)) > 0.005 || Math.abs(v.x) > 0.008 || v.length() > 3 * L) continue;
+    const y = v.dot(e2);
+    lo = Math.min(lo, y);
+    hi = Math.max(hi, y);
+    n++;
+  }
+  const half = (hi - lo) / 2;
+  if (n < 4 || !(half > 0.01)) return guess;
+  return { center: p.addScaledVector(e2, (lo + hi) / 2), axis: guess.axis, radius: half, u: half / BASE_GIRTH };
 }
 
 /** 骨の付け根の位置（バインド時。頂点に bindMatrix をかけたのと同じ座標） */
@@ -40,7 +71,7 @@ export function dressUp(model: THREE.Object3D, outfit: { collar: string | null; 
   const bone = body.skeleton.bones[idx];
   const headIdx = body.skeleton.bones.findIndex((b) => b.name === "head");
   if (headIdx < 0) return () => {};
-  const NECK = neckFrom(bindPos(body, idx), bindPos(body, headIdx));
+  const NECK = fitToMesh(body, bindPos(body, idx), bindPos(body, headIdx), neckFrom(bindPos(body, idx), bindPos(body, headIdx)));
   const u = NECK.u;
   // バインド時の座標（頂点 × bindMatrix）→ 首の骨の座標
   const toBone = body.skeleton.boneInverses[idx].clone();

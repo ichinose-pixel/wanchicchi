@@ -46,8 +46,8 @@ export function capToStage(days: number, stage: number) {
   return stage + 1 < STAGE_DAYS.length ? Math.min(days, STAGE_DAYS[stage + 1] - 0.01) : days;
 }
 
-/** 肩までの高さ（cm）。背くらべの柱に使う */
-export const heightCm = (days: number) => Math.round(growth(days).size * 23);
+/** 肩までの高さ（cm）。背くらべの柱に使う。k は犬種ごとの体高の比（柴犬が 1） */
+export const heightCm = (days: number, k = 1) => Math.round(growth(days).size * 23 * k);
 
 /** おとなの体つき（adult=1 のとき）。子犬は頭が大きく、足と胴が短い */
 export const ADULT_SHAPE = {

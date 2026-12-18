@@ -4,6 +4,7 @@
     python3 -I scripts/dog3d/rig.py -- <入力.glb> <出力.glb> [設定.json]
 
 設定（JSON、省略可）で犬ごとの骨の位置を調整できる。既定値は柴犬の子犬（scripts/dog3d/shiba.json）。
+ほかの犬種の骨の位置は scripts/dog3d/fit_bones.py でモデルの形から作る（胴の長い犬は背骨 spine2 を足す）。
 段階ごとの設定（おとなは shiba_adult.json、全長 0.70m）は scripts/dog3d/stage_cfg.py で作る。
 骨の名前と動きはどの段階も同じなので、アプリのふるまい（src/three/brain.ts）は共通。
 
@@ -126,8 +127,8 @@ B = CFG.get("bones") or {
     "foot.L": ((-0.066, 0.17, 0.045), (-0.076, 0.13, 0.008), "shin.L"),
 }
 
-# 耳：頭のいちばん上の左右のかたまりを探して、付け根から先へ骨を通す
-if "ear.L" not in B:
+# 耳：頭のいちばん上の左右のかたまりを探して、付け根から先へ骨を通す（たれ耳の犬種は ears: false で付けない）
+if "ear.L" not in B and CFG.get("ears", True):
     pts = np.array([v.co[:] for v in mesh.data.vertices]) / k
     head = pts[pts[:, 1] < -0.10]
     top = head[head[:, 2] > head[:, 2].max() - CFG.get("ear_height", 0.05)]
@@ -173,20 +174,21 @@ def skin_by_regions():
     pts = np.array([v.co[:] for v in mesh.data.vertices])
     names = [n for n in B if n != "root"]
     D = np.stack([seg_dist(pts, np.array(P(*B[n][0])), np.array(P(*B[n][1]))) for n in names], 1)
-    belly = 0.125 * k
+    belly = CFG.get("belly", 0.125) * k  # これより下は足
     leg = np.array([("arm" in n or "fore" in n or "hand" in n or "thigh" in n or "shin" in n or "foot" in n) for n in names])
     front = np.array([("arm" in n or "fore" in n or "hand" in n) for n in names])
     right = np.array([n.endswith(".R") for n in names])
     ear = np.array([n.startswith("ear.") for n in names])
     ear_base_z = min((B[n][0][2] for n in names if n.startswith("ear.")), default=9) * k
-    mid_y = 0.05 * k
+    mid_y = CFG.get("mid_y", 0.05) * k  # これより前は前足
     for i, p in enumerate(pts):
         d = D[i].copy()
         if p[2] < ear_base_z - 0.004 * k or p[1] > -0.09 * k:
             d[ear] = np.inf  # 耳の骨は頭の上の耳だけを動かす
         if p[2] < belly:  # 胴より下は足だけ。前後・左右で足を決める
             is_front = p[1] < mid_y
-            is_right = p[0] > (0.025 if is_front else -0.005) * k
+            rx = CFG.get("right_x", [0.025, -0.005])  # 右足と左足の境（前・後ろ）
+            is_right = p[0] > (rx[0] if is_front else rx[1]) * k
             allow = leg & (front == is_front) & (right == is_right)
             d[~allow] = np.inf
         elif p[2] < belly + 0.05 * k:
@@ -366,7 +368,7 @@ def walk_pose(t, period, amp, bendamp, bob):
     lift = {kk: bendamp * max(0, math.sin(ph + o + math.pi / 2)) ** 1.5 for kk, o in off.items()}
     return merge(
         legs(sw["F.R"], sw["F.L"], sw["H.R"] * 0.9, sw["H.L"] * 0.9, lift),
-        {"spine": (0, 0, 3 * math.sin(ph)), "chest": (0, 0, -2 * math.sin(ph)),
+        {"spine": (0, 0, 3 * math.sin(ph)), "spine2": (0, 0, 1.5 * math.sin(ph)), "chest": (0, 0, -2 * math.sin(ph)),
          "neck": (2.5 * math.sin(2 * ph), 0, -2 * math.sin(ph)), "head": (-1.5 * math.sin(2 * ph), 0, 0)},
         wag(t, 14, 1 / period),
     ), None
@@ -422,7 +424,7 @@ action("lie", series(4.0, 12, lambda t: (merge(LIE, {"chest": (1.5 * math.sin(2 
 # ねる：ふせのまま頭を前足の上に置き、ゆっくり呼吸
 # まるくなって眠る：体を少し横に倒し、背骨を弓なりに曲げて、頭をおしりの方へ。しっぽは体に沿わせる
 SLEEP = merge(LIE, {
-    "spine": (0, 0, 12), "chest": (0, 0, 14), "neck": (-30, 0, 22), "head": (8, 0, 14),
+    "spine": (0, 0, 12), "spine2": (0, 0, 10), "chest": (0, 0, 14), "neck": (-30, 0, 22), "head": (8, 0, 14),
     "tail1": (0, 0, 55), "tail2": (0, 0, 40), "tail3": (0, 0, 30),
 })
 action("sleep", series(4.0, 12, lambda t: (merge(SLEEP, {"chest": (2.5 * math.sin(2 * math.pi * t / 4), 0, 0)}), LIE_LOC)))
@@ -440,6 +442,7 @@ action("wag", series(1.0, 16, lambda t: (merge(
 # ぶるぶる：体をねじって水を飛ばす
 action("shake", series(0.7, 14, lambda t: (merge(
     {"chest": (0, 22 * math.sin(2 * math.pi * t * 6), 0), "spine": (0, -14 * math.sin(2 * math.pi * t * 6), 0),
+     "spine2": (0, 4 * math.sin(2 * math.pi * t * 6), 0),
      "hips": (0, 10 * math.sin(2 * math.pi * t * 6), 0), "neck": (0, 18 * math.sin(2 * math.pi * t * 6 + 0.5), 0)},
     wag(t, 30, 6)), None)))
 

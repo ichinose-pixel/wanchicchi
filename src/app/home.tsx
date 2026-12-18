@@ -8,6 +8,7 @@ import { CareButton, glow, Points, RailButton, StatMeters, TabBar } from "../com
 import { Coach } from "../components/Coach";
 import { NeedsSheet } from "../components/NeedsSheet";
 import { topNeed } from "../lib/needs";
+import { heightOf } from "../lib/breeds";
 import { CameraMode, Flash, Heart } from "../components/StageOverlays";
 import { Button } from "../components/ui";
 import { act, ageDays, clearCelebration, idleLine, moodOf, nextStage, nowFor, STAGES, treatsLeft, type ActionId } from "../lib/game";
@@ -121,7 +122,8 @@ export default function Home() {
     const from = pet.grownSeen;
     const to = pet.stage;
     const age = ageDays(pet);
-    const cm = { cmFrom: heightCm(capToStage(age, from)), cmTo: heightCm(age) };
+    const k = heightOf(pet.dogId);
+    const cm = { cmFrom: heightCm(capToStage(age, from), k), cmTo: heightCm(age, k) };
     if (!show3d) {
       setGrowShow({ from, to, before: null, after: null, ...cm });
       return;

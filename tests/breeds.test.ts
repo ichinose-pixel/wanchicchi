@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { BREEDS, normalizeBreed } from "../src/lib/breeds";
+import { BREEDS, heightOf, normalizeBreed } from "../src/lib/breeds";
 import { createPet } from "../src/lib/game";
 import { LOW, STATS, topNeed } from "../src/lib/needs";
 import type { Pet } from "../src/lib/types";
@@ -25,7 +25,7 @@ describe("写真版はもうない", () => {
 });
 
 describe("犬種", () => {
-  it("3種類。どれも3Dのモデルがあり、紹介画像がある", () => {
+  it("3種類。どれも子犬とおとなの専用の3Dモデルがあり、紹介画像がある", () => {
     assert.deepEqual(
       BREEDS.map((b) => b.id),
       ["shiba", "poodle", "dachshund"],
@@ -35,7 +35,16 @@ describe("犬種", () => {
     for (const b of BREEDS) {
       assert.match(table, new RegExp(`\\b${b.id}:`), `${b.id} のモデルがない`);
       assert.ok(fs.existsSync(path.join(ROOT, `assets/breeds/${b.id}.jpg`)), `${b.id} の画像がない`);
+      for (const f of [`${b.id}.glb`, `${b.id}_adult.glb`]) assert.match(models, new RegExp(`assets/models/${f}`), `${f} を使っていない`);
+      assert.ok(fs.existsSync(path.join(ROOT, `assets/models/${b.id}_adult.glb`)));
     }
+  });
+  it("背くらべは犬種の体高に合わせる（トイプードル・ダックスは柴犬より低い）", () => {
+    assert.equal(heightOf("shiba"), 1);
+    assert.ok(heightOf("poodle") < 1 && heightOf("dachshund") < heightOf("poodle"));
+    const p = createPet("ちっち", BREEDS[2].traits, null, "dachshund", Date.now());
+    const s = createPet("ちっち", BREEDS[0].traits, null, "shiba", Date.now());
+    assert.ok(p.heights[0].cm < s.heights[0].cm);
   });
   it("知らない犬種（前の版の写真の子など）は柴犬になる", () => {
     assert.equal(normalizeBreed("golden"), "shiba");

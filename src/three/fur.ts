@@ -3,7 +3,6 @@
  * 骨の動きは本体と同じ骨格を共有するので、毛も体と一緒に動く。
  */
 import * as THREE from "three";
-import { recolorChunk, recolorUniforms } from "./recolor";
 import { furStrands } from "./textures";
 
 export type FurOptions = {
@@ -15,8 +14,6 @@ export type FurOptions = {
   density: number;
   /** モデルの全長 ÷ 0.42（顔や足先の毛を短くする場所を、モデルの大きさに合わせる）。省略時 1 */
   scale?: number;
-  /** 毛色の塗りかえ（src/three/recolor.ts） */
-  ramp?: [string, string, string];
 };
 
 export function addFur(body: THREE.SkinnedMesh, opt: FurOptions) {
@@ -31,7 +28,6 @@ export function addFur(body: THREE.SkinnedMesh, opt: FurOptions) {
       shader.uniforms.uFur = { value: furStrands() };
       shader.uniforms.uDensity = { value: opt.density };
       shader.uniforms.uScale = { value: opt.scale ?? 1 };
-      if (opt.ramp) Object.assign(shader.uniforms, recolorUniforms(opt.ramp));
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nuniform float uH;\nuniform float uLen;\nuniform float uScale;\nvarying float vFurK;")
         .replace(
@@ -50,11 +46,10 @@ export function addFur(body: THREE.SkinnedMesh, opt: FurOptions) {
           transformed.z -= uLen * 0.35 * uH;`,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\nuniform float uH;\nuniform sampler2D uFur;\nuniform float uDensity;\nvarying float vFurK;\n${opt.ramp ? "uniform vec3 uRamp0;\nuniform vec3 uRamp1;\nuniform vec3 uRamp2;" : ""}`)
+        .replace("#include <common>", "#include <common>\nuniform float uH;\nuniform sampler2D uFur;\nuniform float uDensity;\nvarying float vFurK;")
         .replace(
           "#include <map_fragment>",
           `#include <map_fragment>
-          ${opt.ramp ? recolorChunk : ""}
           float strand = texture2D(uFur, vMapUv * uDensity).r;
           // 先へ行くほど毛が少なくなる（細い毛先）
           if (strand < uH * 0.95 + 0.04 || vFurK < 0.25) discard;
@@ -62,7 +57,7 @@ export function addFur(body: THREE.SkinnedMesh, opt: FurOptions) {
           diffuseColor.rgb *= mix(0.7, 1.06, uH);`,
         );
     };
-    mat.customProgramCacheKey = () => `fur${i}-${opt.scale ?? 1}-${opt.ramp ? "r" : ""}`;
+    mat.customProgramCacheKey = () => `fur${i}-${opt.scale ?? 1}`;
     const shell = new THREE.SkinnedMesh(body.geometry, mat);
     shell.bind(body.skeleton, body.bindMatrix);
     shell.position.copy(body.position);
