@@ -94,3 +94,36 @@ workflows:
     artifacts:
       - artifacts/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
+
+  store-metadata:
+    name: wanchicchi store metadata (manual)
+    # 文言を送るだけの短いワークフロー（ビルドしない）。Codemagic の個人の無料枠（macOS M2 月250分）で数分
+    instance_type: mac_mini_m2
+    max_build_duration: 10
+    integrations:
+      app_store_connect: "Codemagic hamudoku"
+    inputs:
+      apply:
+        description: "true で App Store Connect に送る（false は何が変わるかの確認だけ）"
+        type: boolean
+        default: false
+    environment:
+      vars:
+        BUNDLE_ID: jp.ichinose.wanchicchi
+    scripts:
+      - name: Check metadata files (no network)
+        script: python3 scripts/store/asc_metadata.py --check
+      - name: Install PyJWT (for App Store Connect API token)
+        script: |
+          set -euo pipefail
+          python3 -m venv "$CM_BUILD_DIR/.venv-store"
+          "$CM_BUILD_DIR/.venv-store/bin/pip" install --quiet --disable-pip-version-check 'PyJWT[crypto]==2.10.1'
+      - name: Send store/metadata/ja to App Store Connect
+        script: |
+          set -euo pipefail
+          # The integration provides API credentials as environment variables; never print them.
+          args=(--bundle-id "$BUNDLE_ID" --locale ja)
+          if [ "${{ inputs.apply }}" = "true" ]; then
+            args+=(--apply)
+          fi
+          "$CM_BUILD_DIR/.venv-store/bin/python" scripts/store/asc_metadata.py "${args[@]}"

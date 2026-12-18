@@ -94,6 +94,11 @@ hamudoku と同じく、アップロードまでで止めています。外部�
 コードを `main` に反映したら、Codemagic で「Start new build」を押すだけです。ビルド番号は自動で増えます。
 アプリのバージョン（1.0.0 など）を上げるときは、`app.json` の `version` を変えます。
 
+## ストアの文言と TestFlight のテスト内容
+
+サブタイトル・概要・キーワード・TestFlight の「テスト内容」などは、`store/metadata/ja/` のファイルから、Codemagic のワークフロー **wanchicchi store metadata (manual)** で App Store Connect に送れます（無料。ビルドしないので数分）。
+手順は [store/metadata/README.md](../store/metadata/README.md)。テスト内容は「いちばん新しい処理済みのビルド」に入るので、TestFlight へのアップロードが App Store Connect で処理し終わってから実行してください。
+
 ## うまくいかないとき
 
 - **署名の段階で「No matching profiles found」など**: 手順4のプロファイルが Codemagic に入っていないか、Bundle ID が違います

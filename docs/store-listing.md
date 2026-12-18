@@ -1,5 +1,7 @@
 # ストア掲載文の案
 
+> App Store Connect に送る文言は `store/metadata/ja/` に置きます（[store/metadata/README.md](../store/metadata/README.md)）。このページは案のメモです。
+
 ## アプリ名（30文字以内）
 わんちっち - 3Dの子犬と暮らす育成ゲーム
 
