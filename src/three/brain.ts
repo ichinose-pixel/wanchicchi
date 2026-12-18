@@ -62,7 +62,7 @@ type Task =
   | { kind: "fx"; fx: "wobble" | "tilt"; secs: number };
 
 /** 描画側に知らせる出来事（ボールをくわえる、ごはんを食べ終える など） */
-export type BrainEvent = "pickBall" | "dropBall" | "ateFood" | "bubbles" | "lapDone" | "pickSlipper" | "dropSlipper" | "ignoredCall" | "showOff" | "sniffFind";
+export type BrainEvent = "pickBall" | "dropBall" | "ateFood" | "ateTreat" | "bubbles" | "bathDone" | "lapDone" | "pickSlipper" | "dropSlipper" | "ignoredCall" | "showOff" | "sniffFind";
 
 export type BrainState = {
   pos: Vec;
@@ -216,7 +216,7 @@ export function command(b: BrainState, c: Command, rand: () => number = Math.ran
       queue = [go(near(ROOM.bowl, b.pos, 0.05 + 0.21 * b.size), true), rest("eat", 4.5, ROOM.bowl), event("ateFood"), rest("wag", 1.5, CAMERA)];
       break;
     case "treat":
-      queue = [go(ROOM.front, true), rest("sit", 1.2, CAMERA), rest("eat", 1.2, CAMERA), rest("wag", 2, CAMERA)];
+      queue = [go(ROOM.front, true), rest("sit", 1.2, CAMERA), rest("eat", 1.2, CAMERA), event("ateTreat"), rest("wag", 2, CAMERA)];
       break;
     case "play": {
       const ball = clampToRoom(c.ball, b.size);
@@ -236,7 +236,7 @@ export function command(b: BrainState, c: Command, rand: () => number = Math.ran
       ];
       break;
     case "bath":
-      queue = [go(ROOM.front, false), event("bubbles"), rest("idle", 2.2, CAMERA), rest("shake", 1.4, CAMERA), rest("wag", 1.2, CAMERA)];
+      queue = [go(ROOM.front, false), event("bubbles"), rest("idle", 2.2, CAMERA), rest("shake", 1.4, CAMERA), event("bathDone"), rest("wag", 1.2, CAMERA)];
       break;
     case "sleep":
       if (c.now) return { ...b, pos: { ...ROOM.bed }, yaw: 0.6, clip: "sleep", queue: [rest("sleep", 1e9)], nextWhim: b.t + 8, carrying: false };

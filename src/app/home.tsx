@@ -45,6 +45,8 @@ const ACTIONS: { id: ActionId; label: string }[] = [
 ];
 
 const native = Platform.OS !== "web";
+/** お世話の結果を出す合図（3Dの犬の見せ場が終わったとき）。ないものは少し待ってから */
+const CARE_CUE: Partial<Record<ActionId, BrainEvent>> = { feed: "ateFood", treat: "ateTreat", bath: "bathDone", play: "dropBall", walk: "lapDone" };
 
 export default function Home() {
   const { ready, pet, setPet } = usePet();
@@ -63,6 +65,13 @@ export default function Home() {
   const [say, setSay] = useState<string>("");
   const [hearts, setHearts] = useState<number[]>([]);
   const sayTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // 演出のあとに結果を出すのを待っているお世話
+  const careRef = useRef<ActionId | null>(null);
+  const careTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const trickTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [holdCele, setHoldCele] = useState(false);
+  const celeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const finishRef = useRef<((e: BrainEvent) => void) | null>(null);
 
   const [failed3d, setFailed3d] = useState<string | null>(null);
   // 3D をやり直すたびに増やす（Safe3D を作り直す）
@@ -179,6 +188,7 @@ export default function Home() {
   };
 
   const onWorldEvent = useCallback((e: BrainEvent) => {
+    finishRef.current?.(e);
     if (e === "ignoredCall") speak("…（知らんぷりして走っていった）", 2600);
     if (e === "showOff") speak("みてて！", 1800);
     if (e === "pickSlipper") speak("スリッパ、もらった！", 2000);
@@ -231,17 +241,24 @@ export default function Home() {
     };
   }, [celeId, worldReady]);
 
-  // ときどき話しかけてくる
+  // ときどき話しかけてくる。部屋に来てすぐや、気分が変わった瞬間には話さない（まず犬の様子を見てもらう）
   useEffect(() => {
     if (!pet) return;
-    if (Date.now() > quietUntil.current) speak(idleLine(pet, mood), 4000);
-    const id = setInterval(() => {
+    const talk = () => {
       const p = petRef.current;
       if (p && Date.now() > quietUntil.current) speak(idleLine(p, moodOf(p)), 4000);
-    }, 15000);
-    return () => clearInterval(id);
+    };
+    let id: ReturnType<typeof setInterval> | undefined;
+    const first = setTimeout(() => {
+      talk();
+      id = setInterval(talk, 20000);
+    }, 9000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mood, !!pet]);
+  }, [!!pet]);
 
   if (!ready) return null;
   if (!pet) return <Redirect href="/" />;
@@ -254,33 +271,81 @@ export default function Home() {
 
   const send = (c: Command) => setWorldCmd((w) => ({ n: (w?.n ?? 0) + 1, c }));
 
-  const run = (id: ActionId) => {
-    const r = act(pet, id);
+  // お世話の結果（ことば・ハート・ゲージ・お祝い）は、3Dの演出の見せ場が終わってから出す。
+  // 例：おふろは泡が出て、ぶるぶるしたあと。ごはんは食べ終わったあと
+  const finishCare = (id: ActionId) => {
+    clearTimeout(careTimer.current);
+    careRef.current = null;
+    const r = act(petRef.current ?? pet, id);
+    petRef.current = r.pet;
+    // 「できたこと」のお祝いは、犬のひとことを読んでから
+    if (r.pet.celebrate.length) {
+      setHoldCele(true);
+      clearTimeout(celeTimer.current);
+      celeTimer.current = setTimeout(() => setHoldCele(false), 1800);
+    }
     setPet(r.pet);
-    quietUntil.current = Date.now() + 2600;
-    speak(r.say);
-    if (r.ok && show3d) {
-      if (id === "play") send({ type: "play", ball: { x: (Math.random() * 2 - 1) * 1.2, z: -0.4 - Math.random() * 0.6 } });
-      else if (id === "sleep") send({ type: r.pet.sleeping ? "sleep" : "wake" });
-      else send({ type: id });
-    }
+    quietUntil.current = Date.now() + 3200;
+    speak(r.say, 3000);
     if (r.ok) {
-      if (id === "pet" || id === "play" || id === "walk") setHearts((h) => [...h, Date.now()]);
+      if (id === "pet" || id === "play" || id === "walk" || id === "bath" || id === "feed" || id === "treat") setHearts((h) => [...h, Date.now()]);
       if (native && settings.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    } else if (native && settings.haptics) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
     }
+  };
+  finishRef.current = (e) => {
+    const id = careRef.current;
+    if (id && CARE_CUE[id] === e) finishCare(id);
+  };
+
+  const run = (id: ActionId) => {
+    // 前のお世話の結果がまだなら、先に出してしまう
+    if (careRef.current) finishCare(careRef.current);
+    const r = act(pet, id);
+    // できないとき（おなかいっぱい など）や、眠る・起きる、3Dがないときは、すぐに結果を出す
+    if (!r.ok || id === "sleep" || !show3d) {
+      setPet(r.pet);
+      quietUntil.current = Date.now() + 2600;
+      speak(r.say);
+      if (r.ok && show3d) send({ type: r.pet.sleeping ? "sleep" : "wake" });
+      if (r.ok && (id === "pet" || id === "play" || id === "walk")) setHearts((h) => [...h, Date.now()]);
+      if (native && settings.haptics) {
+        if (r.ok) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        else Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+      }
+      return;
+    }
+    if (id === "play") send({ type: "play", ball: { x: (Math.random() * 2 - 1) * 1.2, z: -0.4 - Math.random() * 0.6 } });
+    else send({ type: id });
+    // お世話の様子が見えるよう、トレイを閉じる
+    setTray(false);
+    // 演出のあいだは、ひとりごとを言わない
+    setSay("");
+    quietUntil.current = Date.now() + 15000;
+    careRef.current = id;
+    clearTimeout(careTimer.current);
+    // 合図が来ないとき（なでる、または演出が途中で止まったとき）は、時間で出す
+    careTimer.current = setTimeout(() => careRef.current === id && finishCare(id), CARE_CUE[id] ? 12000 : 900);
   };
 
   const tryTrick = (id: TrickId) => {
     setSheet(null);
-    const r = practice(pet, id);
+    setTray(false);
+    if (careRef.current) finishCare(careRef.current);
+    const r = practice(petRef.current ?? pet, id);
     setPet(r.pet);
-    speak(`${TRICKS.find((t) => t.id === id)!.call}　${r.say}`, 3200);
+    // 覚えた・できたのお祝いは、芸を見せてから
+    setHoldCele(true);
+    const call = TRICKS.find((t) => t.id === id)!.call;
     if (show3d) send({ type: "trick", trick: r.did });
-    if (r.ok) {
-      setHearts((h) => [...h, Date.now()]);
-    }
+    // 呼びかけ（「おすわり！」）を先に。結果は、犬が動いてから
+    speak(call, 1800);
+    quietUntil.current = Date.now() + 5000;
+    clearTimeout(trickTimer.current);
+    trickTimer.current = setTimeout(() => {
+      setHoldCele(false);
+      speak(r.say, 3000);
+      if (r.ok) setHearts((h) => [...h, Date.now()]);
+    }, show3d ? 1900 : 300);
     if (native && settings.haptics) Haptics.impactAsync(r.ok ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light).catch(() => {});
   };
 
@@ -486,7 +551,7 @@ export default function Home() {
 
       <GrowthModal pet={pet} show={growShow} onClose={finishGrow} />
 
-      <Modal visible={!!celebrating && !growShow} transparent animationType="fade" onRequestClose={() => celebrating && setPet((p) => clearCelebration(p, celebrating.id))}>
+      <Modal visible={!!celebrating && !growShow && !holdCele} transparent animationType="fade" onRequestClose={() => celebrating && setPet((p) => clearCelebration(p, celebrating.id))}>
         <View style={s.modalBack}>
           {celebrating ? (
             <View style={s.modal} accessibilityViewIsModal>
