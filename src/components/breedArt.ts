@@ -1,5 +1,5 @@
 /**
- * 犬種の紹介画像（写真。犬種えらびと写真コンテストで使う。768px の正方形、同じ部屋・同じ構図の子犬）。
+ * 犬種の紹介画像（写真風。犬種えらびと写真コンテストで使う。768px の正方形、クリーム色の背景でそろえた成犬）。
  * タイトル画面の画像だけは、アプリの3Dの犬を撮ったもの（scripts/render_breeds.cjs）。
  */
 import type { ImageSourcePropType } from "react-native";
