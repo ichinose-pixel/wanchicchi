@@ -8,7 +8,7 @@
 - ☐ **売り方**（[monetization.md](monetization.md)）。課金するなら、アプリ内課金の組み込みが追加で必要
 - ☐ **運営者名**：個人名か屋号か法人名か。`src/lib/config.ts` の `operator` に入れる
 - ☐ **お問い合わせ先**：サポート用のメールアドレスかフォームのURL。`src/lib/config.ts` に入れる（個人のメールは避け、専用のものを推奨）
-- ☐ **アプリのID**：`app.json` の `jp.example.wanchicchi` を、持っているドメインの逆順（例 `jp.co.example.wanchicchi`）に変える。一度ストアに出すと変えられない
+- ✅ **アプリのID**：`jp.co.lidge.wanchicchi`（App Store Connect にアプリを作ると変えられない）
 - ☐ **Apple Developer Program**（年 99 USD）と **Google Play Console**（初回 25 USD）の登録
 - ☐ **デモの子の写真の利用条件**：Higgsfield の契約プランで、生成画像を有料アプリに使えるか（商用利用）を確認
 - ☐ 有料にする場合は「特定商取引法に基づく表記」のページも用意する（作成は手伝えます）
@@ -29,10 +29,11 @@ npm test
 
 ## 3. ビルド（EAS）
 
+TestFlight までの詳しい手順は [testflight.md](testflight.md)。
+
 ```bash
 npx eas-cli@latest login
 npx eas-cli@latest init                        # プロジェクトIDが app.json に入る
-npx eas-cli@latest build --profile development  # 実機確認用（通知はシミュレーターでは確かめにくい）
 npx eas-cli@latest build --profile production --platform all
 npx eas-cli@latest submit --platform ios
 npx eas-cli@latest submit --platform android
