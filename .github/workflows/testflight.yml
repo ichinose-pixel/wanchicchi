@@ -1,0 +1,132 @@
+# iOS を EAS でビルドし、TestFlight（App Store Connect）へ自動で送る。
+# 手動実行のみ（Actions → TestFlight → Run workflow）。手順は docs/testflight.md。
+#
+# 使う Secrets: EXPO_TOKEN / ASC_API_KEY_P8（.p8 の中身）/ ASC_KEY_ID / ASC_ISSUER_ID
+# 公開リポジトリなので、秘密の値は echo しない・set -x しない。
+# 秘密の値は、必要なステップにだけ env で渡す（npm ci には渡さない）。
+name: TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      submit:
+        description: "ビルド後に TestFlight へ送る（eas.json に ascAppId があるときだけ送れます）"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+env:
+  # eas_ios_credentials.py の質問の文言は、この版で確かめている。上げるときは文言も確かめる
+  EAS_CLI_VERSION: 28.5.0
+  # 一ノ瀬さんの個人チーム（Apple Developer の個人名義）
+  EXPO_APPLE_TEAM_ID: Q632QFMNAP
+  EXPO_APPLE_TEAM_TYPE: INDIVIDUAL
+
+jobs:
+  ios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Secrets がそろっているか確かめる（値は出さない）
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          missing=0
+          for name in EXPO_TOKEN ASC_API_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name が登録されていません（Settings → Secrets and variables → Actions）"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: API キーを一時ファイルに書き出す
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/asc"
+          mkdir -p "$dir"
+          # Windows で貼ったときの改行（CR）を取り除く
+          printf '%s\n' "$ASC_API_KEY_P8" | tr -d '\r' > "$dir/AuthKey.p8"
+          if ! grep -q -- '-----BEGIN PRIVATE KEY-----' "$dir/AuthKey.p8" \
+            || ! grep -q -- '-----END PRIVATE KEY-----' "$dir/AuthKey.p8"; then
+            echo "::error::ASC_API_KEY_P8 が .p8 の形になっていません。.p8 ファイルの中身を BEGIN の行から END の行まで、そのまま登録してください"
+            exit 1
+          fi
+          # パスは秘密ではない。eas-cli と eas.json（submit の ascApiKeyPath）がこの変数を読む
+          echo "EXPO_ASC_API_KEY_PATH=$dir/AuthKey.p8" >> "$GITHUB_ENV"
+
+      - name: 依存パッケージを入れる
+        run: |
+          npm ci
+          npm install --global "eas-cli@$EAS_CLI_VERSION"
+
+      - name: Expo のログインを確かめる
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: eas whoami
+
+      - name: Expo のプロジェクトを登録する（あれば紐づけるだけ）
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          eas init --non-interactive --force
+          node -e 'const id = require("./app.json").expo.extra?.eas?.projectId; if (!id) { console.error("::error::プロジェクトIDが app.json に入りませんでした"); process.exit(1); } console.log("EAS project ID:", id)'
+
+      - name: TestFlight へ送るか決める
+        id: submit
+        env:
+          WANT_SUBMIT: ${{ inputs.submit }}
+        run: |
+          app_id=$(node -p 'require("./eas.json").submit?.production?.ios?.ascAppId ?? ""')
+          if [ "$WANT_SUBMIT" != "true" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "ビルドだけ行います（submit を外して実行）"
+          elif [ -z "$app_id" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::eas.json の submit.production.ios.ascAppId が未設定のため、ビルドだけ行い TestFlight へは送りません"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "ビルド後に TestFlight へ送ります（ascAppId: $app_id）"
+          fi
+
+      - name: 配布用の証明書とプロファイルを用意する（初回だけ作る）
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: python3 scripts/ci/eas_ios_credentials.py eas credentials:configure-build --platform ios --profile production
+
+      - name: ビルド（と TestFlight への送信）
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          SUBMIT: ${{ steps.submit.outputs.enabled }}
+        run: |
+          args=(build --platform ios --profile production --non-interactive)
+          if [ "$SUBMIT" = "true" ]; then
+            args+=(--auto-submit)
+          fi
+          eas "${args[@]}"
+
+      - name: API キーの一時ファイルを消す
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
