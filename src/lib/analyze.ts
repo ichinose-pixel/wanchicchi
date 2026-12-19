@@ -4,7 +4,8 @@ import { isHex, toHex, luminance, shade } from "./color";
 import { DEFAULT_TRAITS } from "./defaults";
 import type { DogTraits } from "./types";
 
-import { hasServer, serverUrl } from "./server";
+import { signedPost } from "./attest";
+import { hasServer } from "./server";
 
 export { hasServer };
 
@@ -18,19 +19,22 @@ export async function prepareImage(uri: string): Promise<Prepared> {
   return { base64, dataUri: `data:image/jpeg;base64,${base64}` };
 }
 
-export type AnalyzeResult = { traits: DogTraits; source: "ai" | "local"; note?: string };
+export type AnalyzeResult = { traits: DogTraits; source: "ai" | "local"; note?: string; problem?: string };
+
+/** 使えない写真（不適切）か。人が写っていても塗り替え（段階1）には使えるが、3Dモデル作り（段階2）では断られる */
+function problemOf(t: { inappropriate?: unknown; hasPerson?: unknown } | undefined): { problem?: string; person: boolean } {
+  if (t?.inappropriate === true) return { problem: "この写真は使えません。別の写真をえらんでください", person: false };
+  return { person: t?.hasPerson === true };
+}
 
 export async function analyzeDog(img: Prepared): Promise<AnalyzeResult> {
   if (hasServer) {
     try {
-      const res = await fetch(`${serverUrl}/analyze`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageBase64: img.base64, mediaType: "image/jpeg" }),
-      });
+      const res = await signedPost("/analyze", { imageBase64: img.base64, mediaType: "image/jpeg", consent: true });
       const body = await res.json();
       if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
-      return { traits: sanitize(body.traits), source: "ai" };
+      const { problem, person } = problemOf(body.traits);
+      return { traits: sanitize(body.traits), source: "ai", problem, note: person ? "人が写っています。専用の3Dモデルを作るときは、人が写っていない写真をえらんでください。" : undefined };
     } catch (e) {
       const local = await localGuess(img.dataUri);
       return { ...local, note: `AI解析に失敗したため簡易解析にしました（${(e as Error).message}）` };

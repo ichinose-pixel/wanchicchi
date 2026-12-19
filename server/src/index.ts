@@ -1,7 +1,9 @@
 import { createServer } from "node:http";
 import Anthropic from "@anthropic-ai/sdk";
 import { analyze, analyzeProvider, MEDIA_TYPES, type MediaType } from "./analyze.js";
-import { clientIp, HttpError, readBody, send, sendFile } from "./http.js";
+import { attestMode, newChallenge, register, verifyRequest } from "./attest.js";
+import { billingOn } from "./billing.js";
+import { HttpError, readBody, send, sendFile } from "./http.js";
 import { createJob, getJob, jobModel, providers, sweep } from "./jobs.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -18,15 +20,25 @@ createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
   try {
     if (req.method === "OPTIONS") return send(res, 204, null);
-    if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, analyze: analyzeProvider, ...providers() });
+    if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, analyze: analyzeProvider, attest: attestMode, billing: billingOn ? "on" : "off", ...providers() });
+    if (req.method === "POST" && url.pathname === "/attest/challenge") return send(res, 200, { challenge: newChallenge(), mode: attestMode });
+    if (req.method === "POST" && url.pathname === "/attest/register") {
+      await register(JSON.parse(await readBody(req, 64 * 1024)));
+      return send(res, 200, { ok: true });
+    }
     if (req.method === "POST" && url.pathname === "/analyze") {
-      const img = parseImage(await readBody(req, MAX_BODY));
+      const raw = await readBody(req, MAX_BODY);
+      await verifyRequest(req.headers, url.pathname, raw);
+      const img = parseImage(raw);
+      if (!img.consent) throw new HttpError(400, "写真を送ることへの同意が必要です");
       return send(res, 200, { traits: await analyze(img.imageBase64, img.mediaType) });
     }
     if (req.method === "POST" && url.pathname === "/generate") {
-      const img = parseImage(await readBody(req, MAX_BODY));
+      const raw = await readBody(req, MAX_BODY);
+      const owner = await verifyRequest(req.headers, url.pathname, raw);
+      const img = parseImage(raw);
       if (!img.consent) throw new HttpError(400, "写真を送ることへの同意が必要です");
-      const job = await createJob({ ...img, ip: clientIp(req) });
+      const job = await createJob({ ...img, owner });
       return send(res, 202, { jobId: job.id });
     }
     const m = url.pathname.match(/^\/jobs\/([^/]+)(\/model\.glb)?$/);
@@ -52,7 +64,8 @@ createServer(async (req, res) => {
     send(res, 500, { error: "サーバーエラー" });
   }
 }).listen(PORT, () => {
-  console.log(`wanchicchi server: http://localhost:${PORT} (analyze=${analyzeProvider}, model=${providers().model}, rig=${providers().rig})`);
+  console.log(`wanchicchi server: http://localhost:${PORT} (analyze=${analyzeProvider}, model=${providers().model}, rig=${providers().rig}, attest=${attestMode}, billing=${billingOn ? "on" : "off"})`);
+  if (attestMode === "off") console.warn("ATTEST_MODE=off: 本物のアプリかどうかを確かめていません。公開するサーバーでは ATTEST_MODE=ios にしてください");
   sweep(Date.now(), true).catch(() => {});
   setInterval(() => sweep().catch(() => {}), 3_600_000).unref();
 });

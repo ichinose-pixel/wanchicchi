@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BackButton, Button, Chip } from "../components/ui";
+import { APP_CONFIG } from "../lib/config";
 import { analyzeDog, hasServer, prepareImage, type Prepared } from "../lib/analyze";
 import { breedById, type BreedId } from "../lib/breeds";
 import { DEFAULT_TRAITS } from "../lib/defaults";
@@ -67,6 +68,11 @@ export default function PhotoCreate() {
       const prepared = await prepareImage(res.assets[0].uri);
       setImg(prepared);
       const r = await analyzeDog(prepared);
+      if (r.problem) {
+        setErr(r.problem);
+        setStep("intro");
+        return;
+      }
       if (!r.traits.isDog) {
         setErr("犬が写っている写真をえらんでください（1ぴきだけ、全身か顔がはっきり写っているもの）。");
         setStep("intro");
@@ -116,8 +122,8 @@ export default function PhotoCreate() {
             <Text style={s.boxH}>写真のあつかい</Text>
             {hasServer ? (
               <>
-                <Text style={s.boxT}>・えらんだ写真1枚を小さくして、運営者のサーバーへ送ります。毛色や耳の形などを読み取るためです（読み取りにAIを使います）。</Text>
-                {canGenerate ? <Text style={s.boxT}>・「専用の3Dモデルもつくる」をえらんだときは、3Dモデルを作るために、写真をサーバーと3D作成の委託先へ送ります。</Text> : null}
+                <Text style={s.boxT}>・えらんだ写真1枚を小さくして、運営者のサーバーへ送ります。毛色や耳の形などを読み取るため、AIの画像解析サービス（{APP_CONFIG.photoVendors.analyze}）で処理します。</Text>
+                {canGenerate ? <Text style={s.boxT}>・「専用の3Dモデルもつくる」をえらんだときは、3Dモデルを作るために、写真を3Dモデル作成サービス（{APP_CONFIG.photoVendors.model3d || "委託先の事業者"}）でも処理します。委託先は国外の事業者のことがあります。</Text> : null}
                 <Text style={s.boxT}>・送った写真は、読み取りや3Dモデル作りが終わったら消します（最長7日）。運営者が写真をAIの学習に使うことはありません。</Text>
                 <Text style={s.boxT}>・人の顔や住所などが写らない写真をえらんでください。</Text>
               </>
@@ -190,7 +196,7 @@ export default function PhotoCreate() {
             <View style={s.gen}>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={s.genH}>専用の3Dモデルもつくる（試験中）</Text>
-                <Text style={s.note}>形も写真に近い子を、サーバーで数分かけて作ります。できたらお知らせして、この子と入れかわります。</Text>
+                <Text style={s.note}>形も写真に近い子を、サーバーで数分かけて作ります。できたらお知らせして、この子と入れかわります。{APP_CONFIG.paidGeneration ? "" : "いまは試験中のため無料です。"}</Text>
               </View>
               <Switch testID="photo-3d" value={want3d} onValueChange={setWant3d} />
             </View>

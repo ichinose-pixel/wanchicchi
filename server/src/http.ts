@@ -27,7 +27,7 @@ export function readBody(req: IncomingMessage, max: number): Promise<string> {
 
 const cors = () => ({
   "Access-Control-Allow-Origin": process.env.CORS_ORIGIN ?? "*",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, X-Wan-Key, X-Wan-Assertion, X-Wan-Challenge",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 });
 
@@ -39,11 +39,4 @@ export function send(res: ServerResponse, status: number, body: unknown) {
 export function sendFile(res: ServerResponse, type: string, data: Buffer) {
   res.writeHead(200, { "Content-Type": type, "Content-Length": data.length, "Cache-Control": "no-store", ...cors() });
   res.end(data);
-}
-
-/** 呼び出し元の IP（Cloud Run などの前段があるときは X-Forwarded-For の先頭） */
-export function clientIp(req: IncomingMessage): string {
-  const f = req.headers["x-forwarded-for"];
-  const first = (Array.isArray(f) ? f[0] : f)?.split(",")[0]?.trim();
-  return first || req.socket.remoteAddress || "unknown";
 }

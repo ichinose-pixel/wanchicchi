@@ -5,7 +5,7 @@
 FROM python:3.11-slim
 ARG WITH_BLENDER=0
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
-  && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+  && curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
   && apt-get install -y --no-install-recommends nodejs \
   && if [ "$WITH_BLENDER" = "1" ]; then apt-get install -y --no-install-recommends libxi6 libxkbcommon0 libsm6 libgl1 && pip install --no-cache-dir bpy numpy; fi \
   && rm -rf /var/lib/apt/lists/*
@@ -15,6 +15,6 @@ RUN npm ci --omit=dev && npm install --no-save tsx
 COPY server/src ./src
 COPY scripts/dog3d /app/scripts/dog3d
 COPY assets/models /app/assets/models
-ENV NODE_ENV=production PORT=8080 DATA_DIR=/tmp/wanchicchi
+ENV NODE_ENV=production PORT=8080 DATA_DIR=/tmp/wanchicchi ATTEST_MODE=ios
 EXPOSE 8080
 CMD ["npx", "tsx", "src/index.ts"]

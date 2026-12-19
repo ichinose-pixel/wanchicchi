@@ -70,7 +70,8 @@
           "enableBackgroundPlayback": false
         }
       ],
-      "./plugins/withCrashRecorder"
+      "./plugins/withCrashRecorder",
+      "./plugins/withAppAttest"
     ],
     "scheme": "wanchicchi",
     "description": "写真のようにリアルな子犬をむかえて育てる、育成アプリ。",

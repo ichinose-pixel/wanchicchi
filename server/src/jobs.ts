@@ -3,31 +3,30 @@
  *
  * 工程：check（犬が写っているか・特徴の読み取り）→ image（全身の子犬の絵）→ model（立体化）→ rig（骨と動き）→ done
  * 写真とモデルは DATA_DIR/jobs/<受付番号>/ に置き、立体化が終わったら写真を消す。仕事ごと RETENTION_HOURS で消す。
- * 料金のかかる方式を使うときに備えて、1日の受付数（全体・IP ごと）と同時に動かす数に上限を置く。
+ * 同時に動かす数だけ上限を置き（それ以上は順番待ち）、回数の上限は置かない（1回ごとに課金する前提。billing.ts）。
+ * 作れなかったときは、使ったクレジットを戻す。
  */
 import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { analyze, type MediaType } from "./analyze.js";
+import { analyze, photoProblem, type MediaType } from "./analyze.js";
+import { refund, spend } from "./billing.js";
 import { HttpError } from "./http.js";
 import { modelProvider } from "./providers/model.js";
 import { rigProvider } from "./providers/rig.js";
 
 export type Status = "queued" | "working" | "done" | "failed";
 export type Step = "queued" | "check" | "image" | "model" | "rig" | null;
-export type Job = { id: string; base: string; status: Status; step: Step; error: string | null; createdAt: number; updatedAt: number; progress: number };
+export type Job = { id: string; owner: string; base: string; status: Status; step: Step; error: string | null; createdAt: number; updatedAt: number; progress: number };
 
 const DATA_DIR = process.env.DATA_DIR ?? path.resolve("data");
 const RETENTION_MS = Number(process.env.RETENTION_HOURS ?? 72) * 3_600_000;
 const MAX_ACTIVE = Number(process.env.MAX_ACTIVE_JOBS ?? 2);
-const DAILY_LIMIT = Number(process.env.DAILY_LIMIT ?? 20);
-const DAILY_PER_IP = Number(process.env.DAILY_PER_IP ?? 3);
 const BASES = ["shiba", "poodle", "dachshund"];
 
 const jobs = new Map<string, Job>();
 const queue: string[] = [];
 let active = 0;
-const day = { key: "", total: 0, byIp: new Map<string, number>() };
 
 const dirOf = (id: string) => path.join(DATA_DIR, "jobs", id);
 export const isJobId = (id: string) => /^[a-f0-9]{32}$/.test(id);
@@ -37,22 +36,12 @@ async function save(job: Job) {
   await writeFile(path.join(dirOf(job.id), "job.json"), JSON.stringify(job));
 }
 
-function countToday(ip: string) {
-  const key = new Date().toISOString().slice(0, 10);
-  if (day.key !== key) Object.assign(day, { key, total: 0, byIp: new Map() });
-  if (day.total >= DAILY_LIMIT) throw new HttpError(429, "きょうの受付は終わりました。あしたまたお試しください");
-  const n = day.byIp.get(ip) ?? 0;
-  if (n >= DAILY_PER_IP) throw new HttpError(429, "きょう作れる数をこえました。あしたまたお試しください");
-  day.total++;
-  day.byIp.set(ip, n + 1);
-}
-
-export async function createJob(input: { imageBase64: string; mediaType: MediaType; base: string; ip: string }): Promise<Job> {
+export async function createJob(input: { imageBase64: string; mediaType: MediaType; base: string; owner: string }): Promise<Job> {
   if (process.env.GENERATE_ENABLED === "0") throw new HttpError(503, "いまは3Dモデルの作成を休止しています");
-  countToday(input.ip);
+  await spend(input.owner);
   const id = randomBytes(16).toString("hex");
   const now = Date.now();
-  const job: Job = { id, base: BASES.includes(input.base) ? input.base : "shiba", status: "queued", step: "queued", error: null, createdAt: now, updatedAt: now, progress: 0 };
+  const job: Job = { id, owner: input.owner, base: BASES.includes(input.base) ? input.base : "shiba", status: "queued", step: "queued", error: null, createdAt: now, updatedAt: now, progress: 0 };
   await mkdir(dirOf(id), { recursive: true });
   await writeFile(path.join(dirOf(id), "photo"), Buffer.from(input.imageBase64, "base64"));
   await writeFile(path.join(dirOf(id), "meta.json"), JSON.stringify({ mediaType: input.mediaType }));
@@ -115,7 +104,8 @@ async function run(job: Job) {
 
     await step("check");
     const traits = await analyze(photo.toString("base64"), mediaType);
-    if (!traits.isDog) throw new HttpError(422, "犬が写っている写真をえらんでください");
+    const problem = photoProblem(traits);
+    if (problem) throw new HttpError(422, problem);
 
     // 全身の子犬の絵：いまは写真をそのまま使う（絵を作る方式を足すときはここ。docs/generation-plan.md）
     await step("image");
@@ -137,6 +127,7 @@ async function run(job: Job) {
     console.error(`job ${job.id.slice(0, 6)} failed at ${job.step}:`, e instanceof Error ? e.message : e);
     Object.assign(job, { status: "failed", error: userError(e) });
     await rm(path.join(dir, "photo"), { force: true });
+    await refund(job.owner).catch(() => {});
     await save(job).catch(() => {});
   } finally {
     clearTimeout(timer);
@@ -155,6 +146,7 @@ export async function sweep(now = Date.now(), recover = false) {
       const job = await getJob(id);
       if (job && (job.status === "queued" || job.status === "working")) {
         Object.assign(job, { status: "failed", error: "サーバーが再起動したため、作り直してください" });
+        await refund(job.owner).catch(() => {});
         await rm(path.join(dirOf(id), "photo"), { force: true });
         await save(job).catch(() => {});
       }

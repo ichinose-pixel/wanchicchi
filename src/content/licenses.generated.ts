@@ -286,6 +286,11 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
+  "name": "@expo/app-integrity",
+  "version": "58.0.2",
+  "license": "MIT"
+ },
+ {
   "name": "@expo/config-plugins",
   "version": "58.0.14",
   "license": "MIT"
@@ -673,6 +678,11 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
  {
   "name": "expo-constants",
   "version": "58.0.16",
+  "license": "MIT"
+ },
+ {
+  "name": "expo-crypto",
+  "version": "58.0.9",
   "license": "MIT"
  },
  {

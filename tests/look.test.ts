@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyJob, failText } from "../src/lib/generate";
+import { applyJob, failText } from "../src/lib/jobState";
 import { baseBreedFor, petCoat, petModel } from "../src/lib/look";
 import { planReminders } from "../src/lib/reminders";
 import { createPet } from "../src/lib/game";

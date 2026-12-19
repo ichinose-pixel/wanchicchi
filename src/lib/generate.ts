@@ -6,24 +6,16 @@
  * 一度保存すれば通信なしで使える。サーバーは作り終えた写真とモデルを決まった日数で消す（server/src/generate.ts）。
  */
 import type { Prepared } from "./analyze";
+import { signedPost } from "./attest";
 import { hasServer, serverUrl } from "./server";
 import type { BreedId } from "./breeds";
 import type { CustomModel } from "./types";
+import { failText, type JobView } from "./jobState";
+
+export { applyJob, failText, STEP_LABEL, type JobView } from "./jobState";
 
 /** サーバーで作る機能が使えるか（サーバーが「作る」を受け付けているかは、送ったときに分かる） */
 export const canGenerate = hasServer;
-
-export type JobView = { status: "queued" | "working" | "done" | "failed"; step: string | null; error: string | null };
-
-/** 工程の名前（利用者に見せる） */
-export const STEP_LABEL: Record<string, string> = {
-  queued: "順番待ち",
-  check: "写真をたしかめています",
-  image: "全身の子犬の絵をかいています",
-  model: "立体にしています",
-  rig: "骨と動きをつけています",
-  save: "スマホに保存しています",
-};
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${serverUrl}${path}`, init);
@@ -34,11 +26,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** 写真を送って作り始めてもらう。受付番号の入った状態を返す */
 export async function requestModel(img: Prepared, base: BreedId, now = Date.now()): Promise<CustomModel> {
-  const { jobId } = await call<{ jobId: string }>("/generate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ imageBase64: img.base64, mediaType: "image/jpeg", base, consent: true }),
-  });
+  const res = await signedPost("/generate", { imageBase64: img.base64, mediaType: "image/jpeg", base, consent: true });
+  const body = (await res.json().catch(() => ({}))) as { jobId?: string; error?: string };
+  if (!res.ok || !body.jobId) throw new Error(body.error ?? `HTTP ${res.status}`);
+  const jobId = body.jobId;
   return { jobId, status: "queued", step: "queued", uri: null, error: null, requestedAt: now, doneAt: null, seen: false, use: true };
 }
 
@@ -58,17 +49,4 @@ export async function downloadModel(jobId: string): Promise<string> {
   if (dest.exists) dest.delete();
   const file = await File.downloadFileAsync(url, dest);
   return file.uri;
-}
-
-/** 状態を1回すすめる（純粋な部分。テストできるように通信と分ける） */
-export function applyJob(c: CustomModel, j: JobView): CustomModel {
-  if (c.status === "done") return c;
-  return { ...c, status: j.status === "done" ? "working" : j.status, step: j.status === "done" ? "save" : j.step, error: j.error };
-}
-
-/** 失敗の理由を、利用者に見せる文にする */
-export function failText(e: unknown): string {
-  const m = e instanceof Error ? e.message : String(e);
-  if (/network|fetch|Failed to fetch|timed? ?out/i.test(m)) return "通信できませんでした。電波のよいところで、もう一度ためしてください。";
-  return m.slice(0, 80);
 }

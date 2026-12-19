@@ -11,6 +11,13 @@ export const APP_CONFIG = {
   supportUrl: "",
   /** 規約・ポリシーの制定日 */
   legalDate: "2026年12月17日",
+  /**
+   * 写真を送る先（同意の画面とプライバシーポリシーに名前を出す。Apple の審査で、外部の AI に送ることと送り先の明示が求められる）。
+   * 3D作成の委託先は決まったら名前を入れる（空なら「3Dモデル作成サービスの提供事業者」と書く）
+   */
+  photoVendors: { analyze: "Anthropic（Claude）", model3d: "" },
+  /** 専用の3Dモデルを1回ごとの購入にするか。いまは試験中のため false（無料） */
+  paidGeneration: false,
   /** 評価用の操作（時間を進める・次の段階へ）を設定画面に出す。製品版では false */
   evalMode: true,
 };
