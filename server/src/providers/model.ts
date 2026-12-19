@@ -2,12 +2,14 @@
  * 立体化（写真 → 骨のない3Dモデル）の方式。MODEL_PROVIDER で選ぶ。
  * - mock（既定）：もとにする犬種のモデル（assets/models/<犬種>.glb）をそのまま返す。無料・通信なし。流れの確認用
  * - meshy：Meshy の Image to 3D API（有料・クレジット消費）。下の注意を必ず読むこと
+ * - higgsfield：Higgsfield の立体化（有料・クレジット消費）。providers/higgsfield.ts の注意を必ず読むこと
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { higgsfieldImage, higgsfieldModel } from "./higgsfield.js";
 
-export type ToModel = (input: { photo: Buffer; mediaType: string; base: string; signal: AbortSignal; onProgress: (p: number) => void }) => Promise<Buffer>;
+export type ToModel = (input: { photo: Buffer; mediaType: string; imageUrl?: string; base: string; signal: AbortSignal; onProgress: (p: number) => void }) => Promise<Buffer>;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** 試験用のモデルの置き場（リポジトリの assets/models） */
@@ -72,5 +74,21 @@ export const meshyModel: ToModel = async ({ photo, mediaType, signal, onProgress
 export function modelProvider(): { name: string; run: ToModel; paid: boolean } {
   const name = process.env.MODEL_PROVIDER ?? "mock";
   if (name === "meshy") return { name, run: meshyModel, paid: true };
+  if (name === "higgsfield") return { name, run: higgsfieldModel, paid: true };
   return { name: "mock", run: mockModel, paid: false };
+}
+
+/**
+ * 全身の子犬の絵の方式。IMAGE_PROVIDER で選ぶ。
+ * - passthrough（既定）：写真をそのまま立体化に回す。無料
+ * - higgsfield：写真を参照して、立体化しやすい全身の子犬の絵を作る（有料）
+ */
+export type ToImage = (input: { photo: Buffer; mediaType: string; signal: AbortSignal }) => Promise<{ data: Buffer; mediaType: string; url?: string }>;
+
+export const passthroughImage: ToImage = async ({ photo, mediaType }) => ({ data: photo, mediaType });
+
+export function imageProvider(): { name: string; run: ToImage; paid: boolean } {
+  const name = process.env.IMAGE_PROVIDER ?? "passthrough";
+  if (name === "higgsfield") return { name, run: higgsfieldImage, paid: true };
+  return { name: "passthrough", run: passthroughImage, paid: false };
 }

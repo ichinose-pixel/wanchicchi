@@ -20,7 +20,7 @@ let dir = "";
 // 1x1 の JPEG
 const JPEG = "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
 
-async function start(port: number, extra: NodeJS.ProcessEnv) {
+async function start(port: number, extra: Record<string, string>) {
   const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), DATA_DIR: path.join(dir, String(port)), MOCK_STEP_MS: "100", ANALYZE_PROVIDER: "mock", MODEL_PROVIDER: "mock", RIG_PROVIDER: "mock", ...extra };
   delete env.ANTHROPIC_API_KEY;
   procs.push(spawn(path.join(root, "node_modules/.bin/tsx"), ["src/index.ts"], { cwd: path.join(root, "server"), env, stdio: "ignore" }));

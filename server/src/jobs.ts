@@ -12,7 +12,7 @@ import path from "node:path";
 import { analyze, photoProblem, type MediaType } from "./analyze.js";
 import { refund, spend } from "./billing.js";
 import { HttpError } from "./http.js";
-import { modelProvider } from "./providers/model.js";
+import { imageProvider, modelProvider } from "./providers/model.js";
 import { rigProvider } from "./providers/rig.js";
 
 export type Status = "queued" | "working" | "done" | "failed";
@@ -107,13 +107,13 @@ async function run(job: Job) {
     const problem = photoProblem(traits);
     if (problem) throw new HttpError(422, problem);
 
-    // 全身の子犬の絵：いまは写真をそのまま使う（絵を作る方式を足すときはここ。docs/generation-plan.md）
+    // 全身の子犬の絵（既定は写真をそのまま使う。IMAGE_PROVIDER=higgsfield で絵を作る）
     await step("image");
-    const image = photo;
+    const image = await imageProvider().run({ photo, mediaType, signal: ctl.signal });
 
     await step("model");
     const model = modelProvider();
-    const raw = await model.run({ photo: image, mediaType, base: job.base, signal: ctl.signal, onProgress: (p) => (job.progress = p) });
+    const raw = await model.run({ photo: image.data, mediaType: image.mediaType, imageUrl: image.url, base: job.base, signal: ctl.signal, onProgress: (p) => (job.progress = p) });
     // 立体化が終わったら、元の写真はもう使わないので消す
     await rm(path.join(dir, "photo"), { force: true });
 
@@ -159,4 +159,4 @@ export async function sweep(now = Date.now(), recover = false) {
   }
 }
 
-export const providers = () => ({ model: modelProvider().name, rig: rigProvider().name });
+export const providers = () => ({ image: imageProvider().name, model: modelProvider().name, rig: rigProvider().name });
