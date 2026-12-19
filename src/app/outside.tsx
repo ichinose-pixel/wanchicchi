@@ -21,6 +21,7 @@ import { C, R, T } from "../lib/theme";
 import type { BrainEvent, Command, Trick } from "../three/brain";
 import { DogWorld, type Capture, type WorldCommand } from "../three/DogWorld";
 import { modelFor } from "../three/models";
+import { petCoat, petModel } from "../lib/look";
 import { Safe3D } from "../three/Safe3D";
 
 const native = Platform.OS !== "web";
@@ -88,7 +89,7 @@ export default function Outside() {
   if (!ready) return null;
   if (!pet) return <Redirect href="/" />;
   if (!place) return <Redirect href="/outing" />;
-  const model = modelFor(pet.dogId, pet.stage);
+  const model = petModel(pet, modelFor(pet.dogId, pet.stage));
   const finds = pet.outing?.finds ?? 0;
 
   const send = (c: Command) => setCmd((w) => ({ n: (w?.n ?? 0) + 1, c }));
@@ -145,6 +146,7 @@ export default function Outside() {
             outfit={pet.outfit}
             onCapture={onCapture}
             onEvent={onEvent}
+            coat={petCoat(pet, model)}
           />
         </Safe3D>
       ) : (

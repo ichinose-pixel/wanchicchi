@@ -55,6 +55,14 @@
       ],
       "expo-asset",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "「写真から」で、うちの子の写真を1枚えらぶために使います。えらんだ写真だけを読み込みます。",
+          "cameraPermission": false,
+          "microphonePermission": "わんちっちはマイクを使いません（音を鳴らす部品にマイクの機能が含まれているため、この説明があります）"
+        }
+      ],
+      [
         "expo-audio",
         {
           "microphonePermission": "わんちっちはマイクを使いません（音を鳴らす部品にマイクの機能が含まれているため、この説明があります）",

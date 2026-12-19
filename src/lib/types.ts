@@ -26,8 +26,10 @@ export type Pet = {
   /** 犬種（src/lib/breeds.ts の id）。3Dのモデルもこれで決まる */
   dogId: string;
   traits: DogTraits;
-  /** 取り込んだ元写真（縮小済み data URI） */
+  /** 取り込んだ元写真（縮小済み data URI）。あるときは犬種モデルを写真の毛色に塗り替えて見せる（写真から・段階1） */
   photo: string | null;
+  /** 写真から作る専用の3Dモデル（写真から・段階2）。頼んでいなければ null */
+  custom: CustomModel | null;
   bornAt: number;
   lastTick: number;
   stats: Stats;
@@ -84,6 +86,26 @@ export type Pet = {
   contest: { week: number; photoId: string; uri: string; at: number; claimed: boolean } | null;
   contestLikes: { day: string; ids: string[] };
   contestWins: number;
+};
+
+/** 写真から作る専用の3Dモデルの状態（サーバーで作り、できたら端末に保存する） */
+export type CustomModel = {
+  /** サーバーの受付番号（推測できない長さの乱数） */
+  jobId: string;
+  /** queued 順番待ち・working 作成中・done 端末に保存済み・failed 失敗 */
+  status: "queued" | "working" | "done" | "failed";
+  /** いまの工程（check 犬かどうか・image 全身の子犬の絵・model 立体化・rig 骨と動き・save 端末に保存） */
+  step: string | null;
+  /** 端末に保存した GLB の file:// URI（done のとき） */
+  uri: string | null;
+  /** 失敗の理由（利用者に見せる短い文） */
+  error: string | null;
+  requestedAt: number;
+  doneAt: number | null;
+  /** できあがりのお知らせを見たか */
+  seen: boolean;
+  /** 専用モデルで見せるか（いつでも犬種モデルにもどせる） */
+  use: boolean;
 };
 
 export type RoomSlot = "bed" | "rug" | "toy";

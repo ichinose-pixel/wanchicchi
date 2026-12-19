@@ -38,6 +38,11 @@ export function planReminders(pet: Pet, now: number): Reminder[] {
     out.push({ id, at: t, title, body });
   };
 
+  // 写真から作っている3Dモデル：アプリを閉じている間は様子を見られないので、できあがるころに知らせる（夜でも鳴らす・ほかより先に）
+  const c = pet.custom;
+  if (c && (c.status === "queued" || c.status === "working")) {
+    out.push({ id: "custom-model", at: Math.max(now + 3 * 60_000, c.requestedAt + 10 * 60_000), title: `${n}の3Dモデルがそろそろできあがります`, body: "アプリを開くと受け取れます" });
+  }
   // 記念日の朝
   for (const [days, label] of ANNIVERSARIES) {
     const d = new Date(pet.adoptedAt + (days - 1) * DAY);

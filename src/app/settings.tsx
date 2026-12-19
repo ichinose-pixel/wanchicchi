@@ -67,6 +67,9 @@ export default function Settings() {
               </View>
             </View>
             <Row title="成長をとめる" body="オンにすると、いまの姿のまま暮らせます" value={pet.growthPaused} onValueChange={(v) => setPet((p) => setGrowthPaused(p, v))} />
+            {pet.custom?.status === "done" ? (
+              <Row title="写真から作った3Dモデル" body="オフにすると、写真の毛色にぬった犬種のモデルで見せます" value={pet.custom.use} onValueChange={(v) => setPet((p) => (p.custom ? { ...p, custom: { ...p.custom, use: v } } : p))} />
+            ) : null}
           </Card>
         </>
       ) : null}

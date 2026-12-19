@@ -25,12 +25,14 @@ import { C, HAIR, R, T } from "../lib/theme";
 import type { Command } from "../three/brain";
 import { DogWorld, type WorldCommand } from "../three/DogWorld";
 import { modelFor } from "../three/models";
+import { petCoat, petModel } from "../lib/look";
 import { preloadModel } from "../three/load";
 import { Safe3D } from "../three/Safe3D";
 import type { Capture } from "../three/DogWorld";
 import { OutfitSheet, TrickSheet } from "../components/Sheets";
 import { ViewPanel } from "../components/ViewPanel";
 import { Music } from "../components/Music";
+import { CustomModelBanner } from "../components/CustomModelBanner";
 import { sfx, type SfxId } from "../lib/sound";
 import { practice, TRICKS, type TrickId } from "../lib/tricks";
 import { savePhoto } from "../lib/photos";
@@ -121,7 +123,8 @@ export default function Home() {
   // 成長の瞬間を見せるまでは、前の段階の姿（モデルと大きさ）のまま
   const pendingGrow = !!pet && pet.stage > pet.grownSeen;
   const shownStage: Stage = pet ? (growing ? (growing.phase === "sleep" ? growing.from : growing.to) : pendingGrow ? pet.grownSeen : pet.stage) : 0;
-  const model = pet ? modelFor(pet.dogId, shownStage) : null;
+  const model = pet ? petModel(pet, modelFor(pet.dogId, shownStage)) : null;
+  const coat = pet ? petCoat(pet, model) : null;
   const show3d = !!model && !failed3d;
   const decoOf = (id: string | null | undefined) => {
     const i = itemById(id);
@@ -147,7 +150,7 @@ export default function Home() {
     send({ type: "sleep", now: true });
     speak("すやすや…（なんだか様子が…？）", 3400);
     // 次の段階のモデルを、眠っている間に読んでおく
-    const next = modelFor(pet.dogId, to);
+    const next = petModel(pet, modelFor(pet.dogId, to));
     if (next) preloadModel(next.src);
     // 時間とコマ数の両方を待つ（遅い端末でも、眠った姿・起きた姿が画面に届いてから撮る）
     const run = growRun.current + 1;
@@ -426,6 +429,7 @@ export default function Home() {
                 onReady={() => setWorldReady(true)}
                 deco={deco}
                 view={settings.view}
+                coat={coat}
               />
             </Safe3D>
           ) : null
@@ -482,6 +486,7 @@ export default function Home() {
                 </Pressable>
               </View>
             </View>
+            {!camera ? <CustomModelBanner top={inset.top + 60} /> : null}
             {toast ? (
               <View style={[s.toast, { top: inset.top + 12 }]} pointerEvents="none">
                 <UiIcon id="bone" size={18} color="#fff" />

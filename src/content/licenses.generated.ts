@@ -706,6 +706,11 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
+  "name": "expo-image-picker",
+  "version": "58.0.10",
+  "license": "MIT"
+ },
+ {
   "name": "expo-linking",
   "version": "58.0.17",
   "license": "MIT"

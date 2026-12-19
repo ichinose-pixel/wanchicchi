@@ -4,8 +4,9 @@ import { isHex, toHex, luminance, shade } from "./color";
 import { DEFAULT_TRAITS } from "./defaults";
 import type { DogTraits } from "./types";
 
-/** 解析サーバーのURL（未設定ならオフラインの簡易解析） */
-const API_URL = process.env.EXPO_PUBLIC_ANALYZE_URL;
+import { hasServer, serverUrl } from "./server";
+
+export { hasServer };
 
 export type Prepared = { dataUri: string; base64: string };
 
@@ -20,9 +21,9 @@ export async function prepareImage(uri: string): Promise<Prepared> {
 export type AnalyzeResult = { traits: DogTraits; source: "ai" | "local"; note?: string };
 
 export async function analyzeDog(img: Prepared): Promise<AnalyzeResult> {
-  if (API_URL) {
+  if (hasServer) {
     try {
-      const res = await fetch(`${API_URL.replace(/\/$/, "")}/analyze`, {
+      const res = await fetch(`${serverUrl}/analyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageBase64: img.base64, mediaType: "image/jpeg" }),

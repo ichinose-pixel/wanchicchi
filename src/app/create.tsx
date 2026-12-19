@@ -11,7 +11,7 @@ import { C, HAIR, R, T } from "../lib/theme";
 
 /**
  * 子犬をむかえる：犬種をえらぶ → なまえをつける。
- * 「写真から生成」はまだ開発中なので、見せるだけで選べない。
+ * 「写真から」は photo.tsx（写真の毛色で塗り替える。サーバーがあれば専用の3Dモデルも頼める）。
  */
 export default function Create() {
   const { setPet } = usePet();
@@ -45,18 +45,19 @@ export default function Create() {
                 <Text style={s.chev}>›</Text>
               </Pressable>
             ))}
-            <View style={[s.row, s.soon]} accessibilityRole="button" accessibilityState={{ disabled: true }} accessibilityLabel="写真から生成。開発中のため、まだ選べません">
+            <Pressable testID="breed-photo" onPress={() => router.push("/photo")} style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel="写真から。うちの子の写真の毛色で、子犬をむかえます">
               <View style={[s.thumb, s.soonThumb]}>
                 <Text style={s.soonIcon}>＋</Text>
               </View>
               <View style={s.rowText}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text style={[s.breed, { color: C.sub }]}>写真から生成</Text>
-                  <Text style={s.tag}>開発中</Text>
+                  <Text style={s.breed}>写真から</Text>
+                  <Text style={s.tag}>試験中</Text>
                 </View>
-                <Text style={s.catch}>うちの子の写真から、そっくりな3Dの子をつくる機能を準備しています。</Text>
+                <Text style={s.catch}>うちの子の写真の毛色で、子犬をむかえます。</Text>
               </View>
-            </View>
+              <Text style={s.chev}>›</Text>
+            </Pressable>
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -109,7 +110,6 @@ const s = StyleSheet.create({
   catch: { fontSize: T.small, lineHeight: 19, color: C.sub },
   sex: { fontSize: 12, fontWeight: "700", color: C.ink, opacity: 0.7, marginTop: 2 },
   chev: { fontSize: 26, color: C.sub, fontWeight: "300" },
-  soon: { opacity: 0.85 },
   soonThumb: { backgroundColor: "transparent", borderWidth: 1, borderStyle: "dashed", borderColor: "#C9B6A4", alignItems: "center", justifyContent: "center" },
   soonIcon: { fontSize: 30, color: "#C9B6A4", fontWeight: "300" },
   tag: { fontSize: 11, fontWeight: "900", color: C.sub, borderWidth: 1, borderColor: C.sub, borderRadius: R.s, paddingHorizontal: 6, paddingVertical: 1, overflow: "hidden" },

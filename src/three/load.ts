@@ -11,12 +11,17 @@ import { imageSize } from "./imageSize";
  * 読み込み元（端末上の URI、または組み直した GLB）の置き場。
  * 形そのもの（GLTF）は使う側が毛を足したりして書き換えるので、毎回作り直す。
  */
-const sources = new Map<number, Promise<string | ArrayBuffer>>();
+const sources = new Map<number | string, Promise<string | ArrayBuffer>>();
 
-function source(model: number): Promise<string | ArrayBuffer> {
+function source(model: number | string): Promise<string | ArrayBuffer> {
   let p = sources.get(model);
   if (!p) {
     p = (async () => {
+      // 端末に保存した GLB（写真から作った子）は、ファイルのバイト列を読む（file:// を通信で読まない）
+      if (typeof model === "string") {
+        if (Platform.OS !== "web" && model.startsWith("file:")) return new File(model).arrayBuffer();
+        return model;
+      }
       const asset = Asset.fromModule(model);
       await asset.downloadAsync();
       const uri = asset.localUri ?? asset.uri;
@@ -32,7 +37,7 @@ function source(model: number): Promise<string | ArrayBuffer> {
 }
 
 /** 先に読んでおく（成長の瞬間の前に、次の段階のモデルを用意する） */
-export function preloadModel(model: number) {
+export function preloadModel(model: number | string) {
   source(model).catch(() => {});
 }
 
@@ -40,7 +45,7 @@ export function preloadModel(model: number) {
  * GLB を読み込む。モデルを替えたときは、新しいモデルが読み終わるまで前のモデルを返す
  * （犬が消えないように）。返す key は、いま返しているモデルの元。
  */
-export function useGltf<K extends { src: number }>(spec: K, onError?: (e: unknown) => void) {
+export function useGltf<K extends { src: number | string }>(spec: K, onError?: (e: unknown) => void) {
   const [state, setState] = useState<{ gltf: GLTF; spec: K } | null>(null);
   useEffect(() => {
     let alive = true;

@@ -7,6 +7,7 @@
  */
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { cameraFor, DEFAULT_VIEW, type View } from "./view";
+import { applyCoat, type Coat } from "./coat";
 import { guardRender, setFrameErrorHandler, useSafeFrame as useFrame } from "./safeFrame";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
@@ -62,9 +63,11 @@ type Props = {
   deco?: Deco;
   /** カメラのズームと見おろす角度（省略時は既定の見え方。view.ts） */
   view?: View;
+  /** 写真から読み取った毛色（塗り替え。なければ犬種モデルの色のまま。coat.ts） */
+  coat?: Coat | null;
 };
 
-export function DogWorld({ model, ageDays, mood, cmd, onPet, onHold, onError, outfit, onCapture, onReady, stage, personality = null, known = [], onEvent, place = null, deco, view }: Props) {
+export function DogWorld({ model, ageDays, mood, cmd, onPet, onHold, onError, outfit, onCapture, onReady, stage, personality = null, known = [], onEvent, place = null, deco, view, coat = null }: Props) {
   // 読み終わったモデルと、その寸法（差し替え中は前のモデルのまま）
   const loaded = useGltf(model, onError);
   // 毎コマの処理で起きた例外は、アプリを落とさずに onError へ（safeFrame.ts）
@@ -101,7 +104,7 @@ export function DogWorld({ model, ageDays, mood, cmd, onPet, onHold, onError, ou
       <Environment night={night} />
       <Lights night={night} outside={outside} />
       {place ? <Outdoor place={place} /> : <Room night={night} deco={deco} />}
-      {loaded ? <World key={String(loaded.spec.src)} gltf={loaded.gltf} spec={loaded.spec} brain={brain} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} onHold={onHold} outfit={outfit} onEvent={onEvent} onReady={onReady} view={view} /> : null}
+      {loaded ? <World key={String(loaded.spec.src)} gltf={loaded.gltf} spec={loaded.spec} brain={brain} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} onHold={onHold} outfit={outfit} onEvent={onEvent} onReady={onReady} view={view} coat={coat} /> : null}
       {onCapture ? <Camera onCapture={onCapture} /> : null}
     </Canvas>
   );
@@ -209,9 +212,10 @@ type WorldProps = {
   onEvent?: (e: BrainEvent) => void;
   onReady?: () => void;
   view?: View;
+  coat?: Coat | null;
 };
 
-function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, onEvent, onReady, view = DEFAULT_VIEW }: WorldProps) {
+function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, onEvent, onReady, view = DEFAULT_VIEW, coat = null }: WorldProps) {
   // 見え方は毎コマ読むので ref に（変えても作り直さない）
   const viewRef = useRef(view);
   useEffect(() => {
@@ -267,9 +271,12 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
         mat.color.multiplyScalar(0.85);
         mat.roughness = 0.7;
       });
+    // 写真から読み取った毛色に塗り替える（体と毛の殻の両方。模様の画像は書き換えない）
+    if (coat && spec.coat) for (const mesh of [...bodies, ...shells]) applyCoat(mesh.material as THREE.Material, coat, spec.coat);
     m.userData.shells = shells;
     return m;
-  }, [gltf]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gltf, coat?.dark, coat?.mid, coat?.light]);
   const bones = useMemo(() => {
     const out: Partial<Bones> = {};
     model.traverse((o) => {

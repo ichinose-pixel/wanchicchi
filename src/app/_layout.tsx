@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { CrashNotice } from "../components/CrashNotice";
 import { Lifecycle } from "../components/Lifecycle";
+import { ModelWatcher } from "../components/ModelWatcher";
 import { Button } from "../components/ui";
 import { SettingsProvider } from "../lib/settings";
 import { PetProvider } from "../lib/store";
@@ -19,6 +20,7 @@ export default function Layout() {
       <SettingsProvider>
         <PetProvider>
           <Lifecycle />
+          <ModelWatcher />
           <CrashNotice />
           <StatusBar style="dark" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg } }} />
