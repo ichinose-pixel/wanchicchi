@@ -25,3 +25,13 @@ test("通しテストのスクリプトに SIGPIPE で誤判定する書き方�
   assert.doesNotMatch(code, /\|\s*grep -[a-zA-Z]*q/);
   assert.doesNotMatch(code, /\|\s*head\b/);
 });
+
+// macOS の bash 3.2 は、$VAR の直後の日本語（全角かっこ等）まで変数名とみなすことがあり、set -u で
+// 「unbound variable」になる（3回目の通しテストで、全部通った後にこれで失敗した）。直後が ASCII 以外なら ${VAR} と書く
+test("シェルの $VAR の直後に日本語を続けない", () => {
+  const root = path.join(__dirname, "..");
+  for (const f of ["scripts/ci/ios_sim_e2e.sh", "codemagic.yaml"]) {
+    const text = readFileSync(path.join(root, f), "utf8");
+    assert.doesNotMatch(text, /\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]/, f);
+  }
+});
