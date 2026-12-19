@@ -6,6 +6,7 @@
  * - 日齢に合わせて、大きさと体つき（頭・足・胴の比率）が少しずつ変わる
  */
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
+import { cameraFor, DEFAULT_VIEW, type View } from "./view";
 import { guardRender, setFrameErrorHandler, useSafeFrame as useFrame } from "./safeFrame";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
@@ -59,9 +60,11 @@ type Props = {
   place?: PlaceId | null;
   /** おへやに置いたもの */
   deco?: Deco;
+  /** カメラのズームと見おろす角度（省略時は既定の見え方。view.ts） */
+  view?: View;
 };
 
-export function DogWorld({ model, ageDays, mood, cmd, onPet, onHold, onError, outfit, onCapture, onReady, stage, personality = null, known = [], onEvent, place = null, deco }: Props) {
+export function DogWorld({ model, ageDays, mood, cmd, onPet, onHold, onError, outfit, onCapture, onReady, stage, personality = null, known = [], onEvent, place = null, deco, view }: Props) {
   // 読み終わったモデルと、その寸法（差し替え中は前のモデルのまま）
   const loaded = useGltf(model, onError);
   // 毎コマの処理で起きた例外は、アプリを落とさずに onError へ（safeFrame.ts）
@@ -98,7 +101,7 @@ export function DogWorld({ model, ageDays, mood, cmd, onPet, onHold, onError, ou
       <Environment night={night} />
       <Lights night={night} outside={outside} />
       {place ? <Outdoor place={place} /> : <Room night={night} deco={deco} />}
-      {loaded ? <World key={String(loaded.spec.src)} gltf={loaded.gltf} spec={loaded.spec} brain={brain} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} onHold={onHold} outfit={outfit} onEvent={onEvent} onReady={onReady} /> : null}
+      {loaded ? <World key={String(loaded.spec.src)} gltf={loaded.gltf} spec={loaded.spec} brain={brain} ageDays={ageDays} mood={mood} cmd={cmd} onPet={onPet} onHold={onHold} outfit={outfit} onEvent={onEvent} onReady={onReady} view={view} /> : null}
       {onCapture ? <Camera onCapture={onCapture} /> : null}
     </Canvas>
   );
@@ -205,9 +208,15 @@ type WorldProps = {
   outfit?: Outfit;
   onEvent?: (e: BrainEvent) => void;
   onReady?: () => void;
+  view?: View;
 };
 
-function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, onEvent, onReady }: WorldProps) {
+function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, onEvent, onReady, view = DEFAULT_VIEW }: WorldProps) {
+  // 見え方は毎コマ読むので ref に（変えても作り直さない）
+  const viewRef = useRef(view);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
   const dog = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const ball = useRef<THREE.Mesh>(null);
@@ -380,9 +389,11 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     const want = LOOKING.includes(b.clip) && Math.abs(off) < 1.9 ? 1 : 0;
     const L = look.current;
     L.amount += (want - L.amount) * Math.min(1, dt * 3);
-    const turn = THREE.MathUtils.clamp(off, -0.9, 0.9) * L.amount;
-    rotateWorld(bones.neck, tmp.up, turn * 0.45, tmp);
-    rotateWorld(bones.head, tmp.up, turn * 0.55, tmp);
+    // ふり向きは胸・首・頭に分けて少しずつ。首だけで大きくひねると、首の肉がつぶれて細く見える
+    const turn = THREE.MathUtils.clamp(off, -0.75, 0.75) * L.amount;
+    rotateWorld(bones.chest, tmp.up, turn * 0.2, tmp);
+    rotateWorld(bones.neck, tmp.up, turn * 0.35, tmp);
+    rotateWorld(bones.head, tmp.up, turn * 0.45, tmp);
     // 首をかしげる（頭の骨は前向きが +Y なので、Y まわりに回すと首をかしげる）
     const tiltLeft = b.fx.tilt - b.t;
     if (tiltLeft > 0 && bones.head) bones.head.rotateY(0.42 * Math.min(1, tiltLeft * 3, (1.6 - tiltLeft) * 4 + 0.2));
@@ -447,12 +458,11 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
       }
     }
 
-    // カメラは犬を追いかける（大きく見えるように近め。成長に合わせて引く）
-    const k = Math.min(1, dt * 1.6);
-    const cx = THREE.MathUtils.clamp(b.pos.x * 0.75, -1.2, 1.2);
-    const cz = Math.min(2.7, b.pos.z + 0.8 + 0.75 * size);
-    camera.position.lerp(tmp.v.set(cx, 0.42 + 0.32 * size, cz), k);
-    L.target.lerp(new THREE.Vector3(b.pos.x, floorY + 0.15 * size, b.pos.z), k);
+    // カメラは犬を追いかける（大きく見えるように近め。成長に合わせて引く）。ズームと見おろす角度は view.ts。
+    // 追いかける速さは以前（1.6）だと遅れて見えたので速めに。見る先は位置より少し速く追う
+    const cam = cameraFor(b.pos, size, floorY, viewRef.current);
+    camera.position.lerp(tmp.v.set(cam.position.x, cam.position.y, cam.position.z), Math.min(1, dt * 4));
+    L.target.lerp(new THREE.Vector3(cam.target.x, cam.target.y, cam.target.z), Math.min(1, dt * 6));
     camera.lookAt(L.target);
   });
 
@@ -524,7 +534,8 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
 
 const BALL_R = 0.034;
 /** 毛皮の設定（子犬のふわふわの毛。長さはモデルの単位で、全長 0.42 に対して） */
-const FUR: FurOptions = { layers: 14, length: 0.011, density: 1.1 };
+// 毛は細かく（density）、少し短く。粗いと横や斜めから見たとき毛の塊が平たい鱗のように見えた（ペラペラ）
+const FUR: FurOptions = { layers: 14, length: 0.0088, density: 2.4 };
 const emptyBones: Record<keyof Bones, true> = { head: true, neck: true, spine: true, chest: true, forearmL: true, forearmR: true, handL: true, handR: true, shinL: true, shinR: true, footL: true, footR: true };
 
 /** 骨の付け根の位置を、元の長さの k 倍にする（関節の位置をずらして伸ばす） */

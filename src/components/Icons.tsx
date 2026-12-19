@@ -85,7 +85,7 @@ export function ActionIcon({ id, size = 34 }: { id: ActionId | "album" | "settin
   }
 }
 
-export type UiIconId = "camera" | "trick" | "outfit" | "home" | "outing" | "play" | "shop" | "album" | "menu" | "bone" | "close" | "gacha" | "trophy" | "lock";
+export type UiIconId = "camera" | "trick" | "outfit" | "home" | "outing" | "play" | "shop" | "album" | "menu" | "bone" | "close" | "gacha" | "trophy" | "lock" | "view";
 
 /**
  * 画面の操作用アイコン（線の太さと丸みをそろえた一式）。
@@ -158,6 +158,15 @@ export function UiIcon({ id, size = 26, color = "#3B2A20", active = false }: { i
           <Rect x={7} y={8} width={26} height={24} rx={4} fill={soft} {...st} />
           <Circle cx={15} cy={16} r={2.8} fill={active ? "#FF7A59" : color} />
           <Path d="M9 29 l8 -8 l5 5 l4 -4 l6 7" fill="none" {...st} />
+        </Svg>
+      );
+    case "view":
+      // 見え方（ズーム・見おろす角度）：四すみの枠と、まん中の虫めがね
+      return (
+        <Svg {...p}>
+          <Path d="M8 14 v-6 h6 M26 8 h6 v6 M32 26 v6 h-6 M14 32 h-6 v-6" fill="none" {...st} />
+          <Circle cx={19} cy={19} r={5.5} fill={soft} {...st} />
+          <Path d="M23 23 l4.5 4.5" {...st} />
         </Svg>
       );
     case "menu":

@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { DEFAULT_VIEW, normalizeView, type View } from "../three/view";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 
 const KEY = "wanchicchi/settings/v1";
@@ -12,9 +13,15 @@ export type Settings = {
   haptics: boolean;
   /** 使い方の案内を見たか */
   tutorialDone: boolean;
+  /** ホームのカメラのズームと見おろす角度（src/three/view.ts） */
+  view: View;
+  /** 音楽（BGM） */
+  music: boolean;
+  /** 効果音 */
+  sound: boolean;
 };
 
-export const DEFAULT_SETTINGS: Settings = { notify: false, notifyAsked: false, haptics: true, tutorialDone: false };
+export const DEFAULT_SETTINGS: Settings = { notify: false, notifyAsked: false, haptics: true, tutorialDone: false, view: DEFAULT_VIEW, music: true, sound: true };
 
 type Ctx = { ready: boolean; settings: Settings; update: (patch: Partial<Settings>) => void };
 
@@ -26,7 +33,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     AsyncStorage.getItem(KEY)
-      .then((raw) => raw && setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(raw) }))
+      .then((raw) => {
+        if (!raw) return;
+        const saved = JSON.parse(raw) as Partial<Settings>;
+        setSettings({ ...DEFAULT_SETTINGS, ...saved, view: normalizeView(saved.view) });
+      })
       .catch((e) => console.warn("settings load failed", e))
       .finally(() => setReady(true));
   }, []);

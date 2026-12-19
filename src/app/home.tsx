@@ -29,6 +29,9 @@ import { preloadModel } from "../three/load";
 import { Safe3D } from "../three/Safe3D";
 import type { Capture } from "../three/DogWorld";
 import { OutfitSheet, TrickSheet } from "../components/Sheets";
+import { ViewPanel } from "../components/ViewPanel";
+import { Music } from "../components/Music";
+import { sfx, type SfxId } from "../lib/sound";
 import { practice, TRICKS, type TrickId } from "../lib/tricks";
 import { savePhoto } from "../lib/photos";
 import { comeHome } from "../lib/outing";
@@ -78,6 +81,8 @@ export default function Home() {
   const [retry3d, setRetry3d] = useState(0);
   // お世話の道具（下から出る）
   const [tray, setTray] = useState(false);
+  // 見え方（ズーム・見おろす角度）のパネル
+  const [viewOpen, setViewOpen] = useState(false);
   // ようすの説明
   const [needsOpen, setNeedsOpen] = useState(false);
   // できたことのお祝いに使う、その場の写真
@@ -162,7 +167,10 @@ export default function Home() {
       const after = alive() ? ((await capture.current?.(40)) ?? null) : null;
       if (!alive()) return;
       setGrowing((g) => {
-        if (g) setGrowShow({ from: g.from, to: g.to, before: g.before, after, ...cm });
+        if (g) {
+          setGrowShow({ from: g.from, to: g.to, before: g.before, after, ...cm });
+          sfx("fanfare");
+        }
         return g;
       });
     })();
@@ -282,8 +290,11 @@ export default function Home() {
     if (r.pet.celebrate.length) {
       setHoldCele(true);
       clearTimeout(celeTimer.current);
-      celeTimer.current = setTimeout(() => setHoldCele(false), 1800);
-    }
+      celeTimer.current = setTimeout(() => {
+        setHoldCele(false);
+        sfx("fanfare");
+      }, 1800);
+    } else if (r.ok && id !== "pet") sfx("chime");
     setPet(r.pet);
     quietUntil.current = Date.now() + 3200;
     speak(r.say, 3000);
@@ -297,10 +308,13 @@ export default function Home() {
     if (id && CARE_CUE[id] === e) finishCare(id);
   };
 
+  /** お世話ごとの効果音（できなかったときは oops） */
+  const CARE_SFX: Partial<Record<ActionId, SfxId>> = { pet: "pet", feed: "crunch", treat: "crunch", bath: "bubbles", play: "whoosh", walk: "tap" };
   const run = (id: ActionId) => {
     // 前のお世話の結果がまだなら、先に出してしまう
     if (careRef.current) finishCare(careRef.current);
     const r = act(pet, id);
+    sfx(r.ok ? (CARE_SFX[id] ?? "tap") : "oops");
     // できないとき（おなかいっぱい など）や、眠る・起きる、3Dがないときは、すぐに結果を出す
     if (!r.ok || id === "sleep" || !show3d) {
       setPet(r.pet);
@@ -344,6 +358,7 @@ export default function Home() {
     trickTimer.current = setTimeout(() => {
       setHoldCele(false);
       speak(r.say, 3000);
+      sfx(r.ok ? "chime" : "oops");
       if (r.ok) setHearts((h) => [...h, Date.now()]);
     }, show3d ? 1900 : 300);
     if (native && settings.haptics) Haptics.impactAsync(r.ok ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -356,6 +371,7 @@ export default function Home() {
       return;
     }
     setFlash(Date.now());
+    sfx("tap");
     setLastShot(uri);
     await savePhoto(uri).catch(() => {});
     speak("パシャ！アルバムに入れたよ");
@@ -386,6 +402,7 @@ export default function Home() {
 
   return (
     <View style={s.root}>
+      <Music />
       {/* E2E（.maestro/）が 3D の準備完了・失敗を見分ける目印 */}
       <View style={s.stage} testID={failed3d ? "stage-failed" : worldReady ? "stage-ready" : "stage-loading"}>
         {show3d && model ? (
@@ -408,6 +425,7 @@ export default function Home() {
                 onEvent={onWorldEvent}
                 onReady={() => setWorldReady(true)}
                 deco={deco}
+                view={settings.view}
               />
             </Safe3D>
           ) : null
@@ -482,8 +500,8 @@ export default function Home() {
                   </Pressable>
                 ) : null}
                 <View style={s.bottomRow} pointerEvents="box-none">
-                  <View style={s.side} />
-                  <Pressable onPress={() => setTray(true)} style={({ pressed }) => [s.careBtn, pressed && { opacity: 0.85 }]} accessibilityRole="button" accessibilityLabel="お世話をひらく">
+                  <View style={[s.side, { alignItems: "flex-start" }]}>{show3d ? <RailButton icon="view" label="見え方" active={viewOpen} onPress={() => setViewOpen((v) => !v)} /> : null}</View>
+                  <Pressable onPress={() => { sfx("tap"); setTray(true); }} style={({ pressed }) => [s.careBtn, pressed && { opacity: 0.85 }]} accessibilityRole="button" accessibilityLabel="お世話をひらく">
                     <Text style={s.careBtnText}>お世話</Text>
                   </Pressable>
                   <View style={s.side}>{show3d ? <RailButton icon="camera" label="撮る" onPress={() => setCamera(true)} /> : null}</View>
@@ -492,6 +510,8 @@ export default function Home() {
             ) : null}
           </>
         ) : null}
+
+        {viewOpen && hudOn && !tray && show3d ? <ViewPanel view={settings.view} onChange={(v) => update({ view: v })} onClose={() => setViewOpen(false)} /> : null}
 
         {/* お世話の道具。犬が見えたまま、続けてお世話できる */}
         {tray && hudOn ? (

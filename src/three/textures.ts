@@ -223,8 +223,10 @@ export const furStrands = () =>
     const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestMipmapLinearFilter;
-    tex.generateMipmaps = true;
+    // ミップマップを使わない。斜めから見ると縮小した（平均した）毛の模様が使われ、
+    // 毛がまとめて抜けたり残ったりして、平たい鱗のような塊に見えていた
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
     tex.needsUpdate = true;
     return tex;
   });

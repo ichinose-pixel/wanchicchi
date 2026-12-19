@@ -53,8 +53,11 @@ export function addFur(body: THREE.SkinnedMesh, opt: FurOptions) {
           float strand = texture2D(uFur, vMapUv * uDensity).r;
           // 先へ行くほど毛が少なくなる（細い毛先）
           if (strand < uH * 0.95 + 0.04 || vFurK < 0.25) discard;
-          // 根元は暗く（毛のすき間の影）、毛先は少し明るい
-          diffuseColor.rgb *= mix(0.7, 1.06, uH);`,
+          // 横から見る所（輪郭の近く）では外側の層を抜く。層が重なった薄い板のように見える（ペラペラ）のを防ぐ
+          float facing = abs(dot(normalize(vNormal), normalize(vViewPosition)));
+          if (uH > 0.2 + 1.6 * facing) discard;
+          // 根元は少し暗く（毛のすき間の影）、毛先は少し明るい。差が大きいと毛の塊がうろこ状に見える
+          diffuseColor.rgb *= mix(0.84, 1.04, uH);`,
         );
     };
     // 層ごとに違うのは uniform（uH）の値だけなので、シェーダーは全層で1つを共有する。

@@ -666,6 +666,11 @@ export const LICENSES: { name: string; version: string; license: string }[] = [
   "license": "MIT"
  },
  {
+  "name": "expo-audio",
+  "version": "58.0.12",
+  "license": "MIT"
+ },
+ {
   "name": "expo-constants",
   "version": "58.0.16",
   "license": "MIT"

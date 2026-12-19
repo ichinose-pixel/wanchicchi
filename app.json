@@ -54,6 +54,14 @@
         }
       ],
       "expo-asset",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "わんちっちはマイクを使いません（音を鳴らす部品にマイクの機能が含まれているため、この説明があります）",
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
       "./plugins/withCrashRecorder"
     ],
     "scheme": "wanchicchi",

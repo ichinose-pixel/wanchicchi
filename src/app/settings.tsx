@@ -77,6 +77,8 @@ export default function Settings() {
           <Row first title="お世話のお知らせ" body="おなかがすいたときや記念日にお知らせします。夜（21時〜8時）は鳴らしません" value={settings.notify} onValueChange={toggleNotify} />
         ) : null}
         <Row first={!canNotify} title="振動" body="お世話をしたときに、軽く振動します" value={settings.haptics} onValueChange={(v) => update({ haptics: v })} />
+        <Row title="音楽" body="おへやで流れるオルゴールの曲。消音モード（マナーモード）では鳴りません" value={settings.music} onValueChange={(v) => update({ music: v })} />
+        <Row title="効果音" body="なでたり、お世話をしたときの音" value={settings.sound} onValueChange={(v) => update({ sound: v })} />
         <Row title="使い方をもう一度見る" onPress={() => {
           update({ tutorialDone: false });
           router.back();
