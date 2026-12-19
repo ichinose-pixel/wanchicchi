@@ -17,3 +17,11 @@ test("通しテストの testID が画面にある", () => {
   }
   for (const b of ["shiba", "poodle", "dachshund"]) assert.ok(read("src/lib/breeds.ts").includes(`id: "${b}"`));
 });
+
+// pipefail の下で `… | grep -q` / `… | head` を使うと、前のコマンドが SIGPIPE で終わって失敗扱いになる（誤判定の原因）
+test("通しテストのスクリプトに SIGPIPE で誤判定する書き方がない", () => {
+  const sh = readFileSync(path.join(__dirname, "..", "scripts", "ci", "ios_sim_e2e.sh"), "utf8");
+  const code = sh.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+  assert.doesNotMatch(code, /\|\s*grep -[a-zA-Z]*q/);
+  assert.doesNotMatch(code, /\|\s*head\b/);
+});

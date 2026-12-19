@@ -20,7 +20,7 @@ xcodebuild \
   -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
   -derivedDataPath "$DERIVED" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
   build > "$OUT/xcodebuild-sim.log" 2>&1 || { tail -n 80 "$OUT/xcodebuild-sim.log"; exit 1; }
-APP=$(find "$DERIVED/Build/Products/Release-iphonesimulator" -maxdepth 1 -name "*.app" | head -n 1)
+APP=$(find "$DERIVED/Build/Products/Release-iphonesimulator" -maxdepth 1 -name "*.app" -print -quit)
 test -n "$APP"
 EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist")
 echo "app: $APP ($EXE)"
@@ -86,7 +86,10 @@ for breed in $BREEDS; do
   fi
   # ホームが出てからしばらく描画を続けさせ、そのあとも生きているか
   sleep 15
-  if ! xcrun simctl spawn "$UDID" launchctl list | grep -q "UIKitApplication:$BUNDLE_ID"; then
+  # 一覧はいったん変数に受けてから探す。`launchctl list | grep -q` だと、grep が見つけた時点で読むのをやめ、
+  # launchctl が SIGPIPE（signal 13: Broken pipe）で終わり、pipefail のせいで「アプリが終了している」と誤判定する
+  procs=$(xcrun simctl spawn "$UDID" launchctl list 2>&1) || { echo "!! $breed: プロセス一覧を取れない"; echo "$procs" | tail -n 5; fail=1; }
+  if [ "$fail" -eq 0 ] && ! grep -Fq "UIKitApplication:$BUNDLE_ID" <<< "$procs"; then
     echo "!! $breed: アプリが終了している"
     fail=1
   fi
