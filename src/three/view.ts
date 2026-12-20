@@ -3,7 +3,7 @@
  * 犬を追いかけるカメラ（DogWorld の World）が毎コマ使う。
  */
 export type View = {
-  /** 1 が既定。小さいほど近く（0.65〜1.6） */
+  /** 1 が既定。小さいほど近く（0.65〜2.6） */
   zoom: number;
   /** 0 が既定（低めの目線）。1 でほぼ真上から見おろす */
   tilt: number;
@@ -11,11 +11,13 @@ export type View = {
 
 export const DEFAULT_VIEW: View = { zoom: 1, tilt: 0 };
 export const ZOOM_MIN = 0.65;
-export const ZOOM_MAX = 1.6;
+export const ZOOM_MAX = 2.6;
 /** tilt 1 のときの見おろす角度（ラジアン、水平から） */
 const TILT_MAX = 1.2;
 /** 部屋の手前の壁の位置。カメラはこれより手前に出ない */
 export const CAMERA_Z_MAX = 2.7;
+/** カメラの高さの上限（天井のあたり） */
+export const CAMERA_Y_MAX = 2.6;
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -41,10 +43,20 @@ export function cameraFor(dog: { x: number; z: number }, size: number, floorY: n
   const e0 = Math.atan2(dy0, dz0);
   const d = Math.hypot(dy0, dz0) * view.zoom;
   const e = e0 + view.tilt * (TILT_MAX - e0);
+  let hz = Math.cos(e) * d;
+  let hy = Math.sin(e) * d;
+  // 引いていって手前の壁に当たったら、そのぶん上へ逃がして、同じだけ離れる（もっと引きで見られるように）
+  const room = CAMERA_Z_MAX - dog.z;
+  // 既定（zoom 1）以下はこれまでどおり（壁で止まるだけ）。引くほど上へ逃がす量を増やす
+  if (hz > room) {
+    hz = Math.max(0, room);
+    const lift = Math.max(0, Math.sqrt(Math.max(0, d * d - hz * hz)) - hy);
+    hy = Math.min(Math.max(hy, CAMERA_Y_MAX - target.y), hy + lift * clamp((view.zoom - 1) / 0.3, 0, 1));
+  }
   const position = {
     x: clamp(dog.x * 0.75, -1.2, 1.2),
-    y: target.y + Math.sin(e) * d,
-    z: Math.min(CAMERA_Z_MAX, dog.z + Math.cos(e) * d),
+    y: target.y + hy,
+    z: dog.z + hz,
   };
   return { position, target };
 }

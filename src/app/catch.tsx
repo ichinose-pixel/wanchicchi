@@ -1,5 +1,5 @@
 /**
- * ミニゲーム「おやつキャッチ」の画面。指でなぞる（または画面の左右を押す）と、犬が動く。
+ * ミニゲーム「おやつキャッチ」の画面。左右にスワイプする（または画面の左右を押す）と、犬が動く。
  */
 import * as Haptics from "expo-haptics";
 import { Redirect, router } from "expo-router";
@@ -51,6 +51,9 @@ export default function Catch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.over, !!game]);
 
+  // スワイプ中の指と犬の位置（フックは早期 return より前に置く）
+  const drag = useRef<{ x: number; dog: number } | null>(null);
+
   // 終わったら、ほねに替える
   useEffect(() => {
     if (!game?.over || end || !pet) return;
@@ -70,9 +73,17 @@ export default function Catch() {
     setGame(g);
   };
   const onLayout = (e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
-  const follow = (x: number) => {
+  // スワイプで動かす：指が動いたぶんだけ犬も動く（指の真下へ飛ばない）。pageX で測る（locationX は触った子の座標になり、iPhone でずれた）
+  const grab = (pageX: number) => {
     if (!gameRef.current) return;
-    gameRef.current = moveDog(gameRef.current, x / size.w);
+    drag.current = { x: pageX, dog: gameRef.current.dogX };
+  };
+  const swipe = (pageX: number) => {
+    const d = drag.current;
+    if (!gameRef.current || !d) return;
+    gameRef.current = moveDog(gameRef.current, d.dog + ((pageX - d.x) / size.w) * 1.15);
+    // 少しずつ足していく（端で止まったあとや、目が回っている間のあとも、指の向きにすぐ動く）
+    drag.current = { x: pageX, dog: gameRef.current.dogX };
   };
   const g = game;
   const dogPx = Math.min(130, size.w * 0.32);
@@ -84,8 +95,11 @@ export default function Catch() {
         onLayout={onLayout}
         onStartShouldSetResponder={() => !!g && !g.over}
         onMoveShouldSetResponder={() => !!g && !g.over}
-        onResponderGrant={(e) => follow(e.nativeEvent.locationX)}
-        onResponderMove={(e) => follow(e.nativeEvent.locationX)}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={(e) => grab(e.nativeEvent.pageX)}
+        onResponderMove={(e) => swipe(e.nativeEvent.pageX)}
+        onResponderRelease={() => (drag.current = null)}
+        onResponderTerminate={() => (drag.current = null)}
       >
         <Backdrop w={size.w} h={size.h} />
         {g?.drops.map((d) => (
@@ -167,7 +181,7 @@ export default function Catch() {
                     </View>
                   ))}
                 </View>
-                <Text style={s.note}>指でなぞって{pet.name}を動かし、落ちてくるおやつを受けとめよう。犬が食べてはいけないものはよけてね。{GAME_SECONDS}秒勝負。</Text>
+                <Text style={s.note}>画面を左右にスワイプして{pet.name}を動かし、落ちてくるおやつを受けとめよう。犬が食べてはいけないものはよけてね。{GAME_SECONDS}秒勝負。</Text>
               </>
             )}
             <Button label={end ? "もう一回" : "スタート"} style={{ alignSelf: "stretch" }} onPress={start} />

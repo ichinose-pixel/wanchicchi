@@ -234,7 +234,7 @@ export default function Home() {
     quietUntil.current = Date.now() + 3500;
     speak(r.say, 3500);
     if (r.ok) {
-      if (show3d) send({ type: "treat" });
+      if (show3d) send({ type: "treat", snack: give });
       setHearts((h) => [...h, Date.now()]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

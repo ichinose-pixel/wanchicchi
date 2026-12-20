@@ -44,3 +44,14 @@ test("見え方の値は範囲に収め、壊れた保存値は既定に戻す",
   assert.equal(v.tilt, 0.5);
   assert.equal(tiltStep({ zoom: 1, tilt: 1 }, 1).tilt, 1);
 });
+
+test("もっと引ける：手前の壁に当たっても、引くほど上から広く見える", () => {
+  const dog = { x: 0, z: 1.2 };
+  const base = cameraFor(dog, 1, 0, DEFAULT_VIEW);
+  const far = cameraFor(dog, 1, 0, { zoom: ZOOM_MAX, tilt: 0 });
+  const dist = (c: typeof base) => Math.hypot(c.position.y - c.target.y, c.position.z - c.target.z);
+  assert.ok(far.position.z <= 2.7 + 1e-9);
+  assert.ok(dist(far) > dist(base) * 1.6, `${dist(far)} vs ${dist(base)}`);
+  assert.ok(far.position.y <= 2.6 + 1e-9);
+  assert.ok(ZOOM_MAX >= 2.4);
+});

@@ -15,12 +15,13 @@ import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { Mood } from "../lib/types";
-import { command, createBrain, dist, ROOM, setMood, setSize, setTraits, step, type BrainEvent, type BrainState, type Clip, type Command, type Personality, type Trick, type Vec } from "./brain";
+import { command, createBrain, dist, freeSpot, ROOM, setMood, setSize, setTraits, step, type BrainEvent, type BrainState, type Clip, type Command, type Personality, type Trick, type Vec } from "./brain";
 import { useGltf } from "./load";
 import { ADULT_SHAPE, growth, type DogModel } from "./models";
 import type { Stage } from "../lib/types";
 import { addFur, type FurOptions } from "./fur";
 import { food, Room, type Deco } from "./Room";
+import { Treat, treatKindOf, type TreatKind } from "./Treat";
 import { Outdoor, SKY } from "./Outdoor";
 import type { PlaceId } from "../lib/places";
 import { blobShadow, tennisBall } from "./textures";
@@ -302,7 +303,17 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
   // ボール（床にある / くわえている / 飛んでいる）
   const ballState = useRef<{ mode: "floor" | "mouth" | "fly"; at: Vec; from?: THREE.Vector3; t?: number }>({ mode: "floor", at: { x: 0.7, z: -0.85 } });
   const [bubbles, setBubbles] = useState(0);
-  const look = useRef({ target: new THREE.Vector3(0, 0.2, 0), amount: 0, lift: 0 });
+  const look = useRef({ target: new THREE.Vector3(0, 0.2, 0), amount: 0, lift: 0, yaw: 0, glance: 0, glanceUntil: 0, nextGlance: 3 });
+  // おやつ（置いてから食べ終わるまで、口もとの前の床に見せる）
+  const treat = useRef<THREE.Group>(null);
+  const treatState = useRef<{ left: number; t: number } | null>(null);
+  // 最後に渡したおやつの種類（命令が来たときに描画中に合わせる。React の「前の props から state を直す」書き方）
+  const [treatKind, setTreatKind] = useState<TreatKind>("biscuit");
+  const [seenCmd, setSeenCmd] = useState(cmd?.n);
+  if (cmd && cmd.n !== seenCmd) {
+    setSeenCmd(cmd.n);
+    if (cmd.c.type === "treat") setTreatKind(treatKindOf(cmd.c.snack));
+  }
 
   useEffect(() => {
     brain.current = setMood(brain.current, mood);
@@ -317,13 +328,17 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     if (!cmd) return;
     const c = cmd.c;
     if (c.type === "feed") food.amount = 1;
-    if (c.type === "play") ballState.current = { mode: "fly", at: c.ball, from: new THREE.Vector3(camera.position.x, 0.9, camera.position.z - 0.3), t: 0 };
+    if (c.type === "treat") {
+      treatState.current = { left: 1, t: 0 };
+    }
+    if (c.type === "play") ballState.current = { mode: "fly", at: freeSpot(c.ball, size), from: new THREE.Vector3(camera.position.x, 0.9, camera.position.z - 0.3), t: 0 };
     brain.current = command(brain.current, c);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cmd?.n]);
 
   const handle = (e: BrainEvent) => {
     if (e === "ateFood") food.amount = 0;
+    if (e === "ateTreat") treatState.current = null;
     if (e === "pickBall") ballState.current = { mode: "mouth", at: brain.current.pos };
     if (e === "dropBall") {
       const b = brain.current;
@@ -396,11 +411,22 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     const want = LOOKING.includes(b.clip) && Math.abs(off) < 1.9 ? 1 : 0;
     const L = look.current;
     L.amount += (want - L.amount) * Math.min(1, dt * 3);
+    // ときどき、よそ見をする（じっと同じ所を見続けると人形っぽい）
+    if (want && b.t > L.nextGlance) {
+      L.glance = (Math.random() < 0.5 ? -1 : 1) * (0.3 + Math.random() * 0.4);
+      L.glanceUntil = b.t + 0.7 + Math.random() * 1.0;
+      L.nextGlance = b.t + 3 + Math.random() * 4;
+    }
+    const glance = b.t < L.glanceUntil ? L.glance : 0;
     // ふり向きは胸・首・頭に分けて少しずつ。首だけで大きくひねると、首の肉がつぶれて細く見える
-    const turn = THREE.MathUtils.clamp(off, -0.75, 0.75) * L.amount;
-    rotateWorld(bones.chest, tmp.up, turn * 0.2, tmp);
+    // 向きの変化はなめらかに、速さにも上限をつける（体が回ったときに首がくるっと回って見えないように）
+    const aim = THREE.MathUtils.clamp(off + glance, -0.8, 0.8) * L.amount;
+    const dYaw = THREE.MathUtils.clamp((aim - L.yaw) * Math.min(1, dt * 5), -2.2 * dt, 2.2 * dt);
+    L.yaw += dYaw;
+    const turn = L.yaw;
+    rotateWorld(bones.chest, tmp.up, turn * 0.15, tmp);
     rotateWorld(bones.neck, tmp.up, turn * 0.35, tmp);
-    rotateWorld(bones.head, tmp.up, turn * 0.45, tmp);
+    rotateWorld(bones.head, tmp.up, turn * 0.5, tmp);
     // 首をかしげる（頭の骨は前向きが +Y なので、Y まわりに回すと首をかしげる）
     const tiltLeft = b.fx.tilt - b.t;
     if (tiltLeft > 0 && bones.head) bones.head.rotateY(0.42 * Math.min(1, tiltLeft * 3, (1.6 - tiltLeft) * 4 + 0.2));
@@ -411,9 +437,11 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     const lift = Math.max(0, before - after) / size;
     L.lift += (lift - L.lift) * Math.min(1, dt * 10);
 
-    // ベッドの上ではクッションの厚みぶん高い
-    const onBed = Math.max(0, 1 - Math.max(0, dist(b.pos, ROOM.bed) - 0.18) / 0.15);
-    const floorY = 0.05 * onBed;
+    // ベッドの上ではクッションの厚みぶん高い。ふち（高さ16cmほど）をまたぐ所では、ぴょんと越える
+    const rBed = dist(b.pos, ROOM.bed);
+    const onBed = Math.max(0, 1 - Math.max(0, rBed - 0.18) / 0.15);
+    const hop = !b.outside && rBed > 0.26 && rBed < 0.52 ? 0.14 * Math.sin((Math.PI * (rBed - 0.26)) / 0.26) : 0;
+    const floorY = Math.max(0.05 * onBed, hop);
 
     if (dog.current && body.current) {
       dog.current.position.set(b.pos.x, floorY, b.pos.z);
@@ -462,6 +490,21 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
         if (k >= 1) ballState.current = { mode: "floor", at: bs.at };
       } else {
         ball.current.position.set(bs.at.x, BALL_R, bs.at.z);
+      }
+    }
+
+    // おやつ：置いたら少し上から落ちて、食べている間に小さくなる
+    const ts = treatState.current;
+    if (treat.current) {
+      treat.current.visible = !!ts;
+      if (ts) {
+        ts.t += dt;
+        if (b.clip === "eat") ts.left = Math.max(0, ts.left - dt / 1.2);
+        const drop = Math.max(0, 1 - ts.t / 0.35);
+        const k = (0.35 + 0.65 * ts.left) * (0.6 + 0.3 * size);
+        treat.current.position.set(ROOM.front.x, drop * drop * 0.3, ROOM.front.z + 0.12 * size);
+        treat.current.scale.setScalar(k);
+        treat.current.rotation.y = 0.3;
       }
     }
 
@@ -530,6 +573,7 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
         </mesh>
       </group>
       <Slipper ref={slipper} />
+      <Treat ref={treat} kind={treatKind} />
       <mesh ref={ball} castShadow>
         <sphereGeometry args={[BALL_R, 32, 20]} />
         <meshStandardMaterial map={ballTex} roughness={0.95} />
