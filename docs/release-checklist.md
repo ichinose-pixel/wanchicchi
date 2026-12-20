@@ -6,7 +6,7 @@
 ## 1. 決めること・用意するもの
 
 - ☐ **売り方**（[monetization.md](monetization.md)）。課金するなら、アプリ内課金の組み込みが追加で必要
-- ☐ **運営者名**：個人名義に決定（2026-12-20）。氏名を `src/lib/config.ts` の `operator` に入れる（【運営者名】のままだと規約にそのまま出る）
+- ✅ **運営者名**：個人名義に決定（2026-12-20）。`src/lib/config.ts` の `operator`（Ryo Ichinose）
 - ☐ **お問い合わせ先**：サポート用のメールアドレスかフォームのURL。`src/lib/config.ts` に入れる（個人のメールは避け、専用のものを推奨）
 - ✅ **アプリのID**：`jp.ichinose.wanchicchi`（一ノ瀬さんの個人チーム `Q632QFMNAP`。App Store Connect にアプリを作ると変えられない）
 - ☐ **Apple Developer Program**（年 99 USD）と **Google Play Console**（初回 25 USD）の登録

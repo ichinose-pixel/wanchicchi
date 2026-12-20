@@ -4,9 +4,9 @@
  */
 export const APP_CONFIG = {
   /** 運営者名（個人名義。利用規約・プライバシーポリシー・設定画面に出る）。決まったらここだけ差し替える */
-  operator: "【運営者名】",
+  operator: "Ryo Ichinose",
   /** お問い合わせ先のメールアドレス。空なら「お問い合わせ」はフォームURLだけを使う。決まったらここだけ差し替える */
-  supportEmail: "",
+  supportEmail: "r.123nose@gmail.com",
   /** お問い合わせフォームのURL（任意） */
   supportUrl: "",
   /** 規約・ポリシーの制定日 */
