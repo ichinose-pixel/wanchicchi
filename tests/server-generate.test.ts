@@ -10,7 +10,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 const root = path.resolve(import.meta.dirname, "..");
-const ready = existsSync(path.join(root, "server/node_modules/@anthropic-ai/sdk"));
+const ready = existsSync(path.join(root, "server/node_modules/@google/genai"));
 const PORT = 18000 + Math.floor(Math.random() * 1000);
 const url = `http://127.0.0.1:${PORT}`;
 const PORT2 = PORT + 1;
@@ -22,7 +22,8 @@ const JPEG = "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP////////////////////////////////
 
 async function start(port: number, extra: Record<string, string>) {
   const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), DATA_DIR: path.join(dir, String(port)), MOCK_STEP_MS: "100", ANALYZE_PROVIDER: "mock", MODEL_PROVIDER: "mock", RIG_PROVIDER: "mock", ...extra };
-  delete env.ANTHROPIC_API_KEY;
+  delete env.GEMINI_API_KEY;
+  delete env.MESHY_API_KEY;
   procs.push(spawn(path.join(root, "node_modules/.bin/tsx"), ["src/index.ts"], { cwd: path.join(root, "server"), env, stdio: "ignore" }));
   for (let i = 0; i < 150; i++) {
     if (await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.ok, () => false)) return;

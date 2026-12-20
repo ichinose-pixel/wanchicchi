@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import Anthropic from "@anthropic-ai/sdk";
+import { ApiError } from "@google/genai";
 import { analyze, analyzeProvider, MEDIA_TYPES, type MediaType } from "./analyze.js";
 import { attestMode, newChallenge, register, verifyRequest } from "./attest.js";
 import { billingOn } from "./billing.js";
@@ -55,9 +55,9 @@ createServer(async (req, res) => {
   } catch (e) {
     if (e instanceof HttpError) return send(res, e.status, { error: e.message });
     if (e instanceof SyntaxError) return send(res, 400, { error: "JSON が不正です" });
-    if (e instanceof Anthropic.RateLimitError) return send(res, 429, { error: "混み合っています。少し待ってからお試しください" });
-    if (e instanceof Anthropic.APIError) {
-      console.error("Claude API error", e.status);
+    if (e instanceof ApiError && e.status === 429) return send(res, 429, { error: "混み合っています。少し待ってからお試しください" });
+    if (e instanceof ApiError) {
+      console.error("Gemini API error", e.status);
       return send(res, 502, { error: "解析サービスでエラーが発生しました" });
     }
     console.error(e instanceof Error ? e.message : e);

@@ -1,7 +1,7 @@
 # わんちっち サーバー（写真の読み取り・3Dモデル作成）。リポジトリのいちばん上で作る：
 #   docker build -f server/Dockerfile -t wanchicchi-server .
 #   docker build -f server/Dockerfile --build-arg WITH_BLENDER=1 -t wanchicchi-server .   # 骨付け（RIG_PROVIDER=blender）も入れる
-# 秘密の値（ANTHROPIC_API_KEY・MESHY_API_KEY）はイメージに入れず、動かす所の秘密の設定（Cloud Run のシークレットなど）から渡す。
+# 秘密の値（GEMINI_API_KEY・MESHY_API_KEY）はイメージに入れず、動かす所の秘密の設定（Cloud Run のシークレットなど）から渡す。
 FROM python:3.11-slim
 ARG WITH_BLENDER=0
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \

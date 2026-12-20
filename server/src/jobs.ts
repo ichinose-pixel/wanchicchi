@@ -1,7 +1,7 @@
 /**
  * 写真から専用の3Dモデルを作る仕事（受付・順番・工程・後片付け）。
  *
- * 工程：check（犬が写っているか・特徴の読み取り）→ image（全身の子犬の絵）→ model（立体化）→ rig（骨と動き）→ done
+ * 工程：check（犬が写っているか・特徴の読み取り）→ image（4方向の子犬の絵）→ model（立体化）→ rig（骨と動き）→ done
  * 写真とモデルは DATA_DIR/jobs/<受付番号>/ に置き、立体化が終わったら写真を消す。仕事ごと RETENTION_HOURS で消す。
  * 同時に動かす数だけ上限を置き（それ以上は順番待ち）、回数の上限は置かない（1回ごとに課金する前提。billing.ts）。
  * 作れなかったときは、使ったクレジットを戻す。
@@ -107,13 +107,13 @@ async function run(job: Job) {
     const problem = photoProblem(traits);
     if (problem) throw new HttpError(422, problem);
 
-    // 全身の子犬の絵（既定は写真をそのまま使う。IMAGE_PROVIDER=higgsfield で絵を作る）
+    // 4方向の子犬の絵（既定は写真をそのまま使う。IMAGE_PROVIDER=gemini で絵を作る）
     await step("image");
-    const image = await imageProvider().run({ photo, mediaType, signal: ctl.signal });
+    const views = await imageProvider().run({ photo, mediaType, signal: ctl.signal });
 
     await step("model");
     const model = modelProvider();
-    const raw = await model.run({ photo: image.data, mediaType: image.mediaType, imageUrl: image.url, base: job.base, signal: ctl.signal, onProgress: (p) => (job.progress = p) });
+    const raw = await model.run({ views, base: job.base, signal: ctl.signal, onProgress: (p) => (job.progress = p) });
     // 立体化が終わったら、元の写真はもう使わないので消す
     await rm(path.join(dir, "photo"), { force: true });
 

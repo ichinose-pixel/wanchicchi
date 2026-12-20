@@ -24,7 +24,7 @@
 ## 3. 段階2の流れと、どこで動くか
 
 1. **端末**: 写真を選ぶ（`expo-image-picker`）→ 640px に縮小 → 送る前に「写真を外部サービスに送る」ことの同意
-2. **サーバー**: 写真のチェックと特徴の読み取り（犬が写っているか・ぶれていないか・毛色や模様）。いまの `server/`（Claude の画像読み取り）を使う
+2. **サーバー**: 写真のチェックと特徴の読み取り（犬が写っているか・ぶれていないか・毛色や模様）。いまの `server/`（Gemini の画像読み取り）を使う
 3. **サーバー**: 「その子の子犬の全身画像」を1枚作る（真横か斜め前・4本足で立つ・無地の背景。いまの犬種モデルを作ったときと同じ条件）
 4. **サーバー**: 画像から3Dモデルを作る（下の候補から1つ）
 5. **サーバー**: 骨と動きを付ける（いまの `scripts/dog3d/fit_bones.py` と `rig.py` を、Blender の Python モジュール入りのコンテナで動かす）
@@ -37,7 +37,7 @@
 
 | 工程 | 候補 | 1回の目安 |
 |---|---|---|
-| 写真の読み取り | Claude（いまの解析サーバー） | 数円 |
+| 写真の読み取り | Gemini（いまの解析サーバー） | 1円未満 |
 | 子犬の全身画像 | 画像生成 API（Higgsfield・OpenAI・Google など） | 数円〜30円 |
 | 画像 → 3D | **Meshy**（API は Pro プラン以上。画像→3D・模様付きで 30クレジットほど） / **Tripo**（取扱い先によって 1回 0.2〜0.3ドルほど） | 30〜100円 |
 | 骨と動き付け | 自前のサーバー（1〜3分の計算） | 数円 |
@@ -51,7 +51,7 @@
 
 - 3D化サービスのアカウントと API キー（Meshy なら Pro 以上のプラン＋API クレジット）
 - 画像生成サービスの API キー（使うサービスを決めてから）
-- Anthropic の API キー（写真の読み取り。いまの解析サーバー用）
+- Google（Gemini）の API キー（写真の読み取りと絵。いまの解析サーバー用）
 - サーバーを動かす場所（例: Google Cloud Run）と、保存先（例: Cloudflare R2）
 - キーはサーバー側の秘密の設定に入れます。アプリやリポジトリには入れません（値をこちらで受け取ることもしません）
 - 有料にするなら: App Store Connect の有料アプリ契約（銀行・税の情報）と、アプリ内課金（消耗型）の登録
@@ -82,59 +82,64 @@
 | 端末：同意・送信・受付番号の保存・様子見・GLB の保存・お知らせ・オフライン表示・犬種モデルにもどす | できた |
 | **本物のアプリからだけ受け付ける**（Apple App Attest。料金のかかる `/analyze`・`/generate` に端末の鍵の署名が必要。使い捨ての文字列と数え上げでリプレイも防ぐ） | できた（`server/src/attest.ts`・`src/lib/attest.ts`・`plugins/withAppAttest.js`）。**実機での成功はまだ確かめていない**（にせの証明・署名なし・知らない鍵を断ることはテスト済み） |
 | **課金の受け皿**：1回の作成でクレジットを1つ使い、失敗したら戻す。いまは `BILLING=off`（無料・使った記録だけ） | 流れはできた（`server/src/billing.ts`）。**購入の確かめ（App Store の取引の検証）とアプリ内課金の画面はまだ**。`BILLING=on` にすると、それができるまでは作成を止める |
-| 写真の確認：犬が写っていない・人が写っている・不適切な写真は作らない（Claude の読み取りで判定）。作れなかったらクレジットを戻す | できた |
+| 写真の確認：犬が写っていない・人が写っている・不適切な写真は作らない（Gemini の読み取りで判定）。作れなかったらクレジットを戻す | できた |
 | 写真の削除：立体化のあとすぐ。仕事ごと72時間で削除。再起動で途中だった仕事も写真を消す | できた |
 | 同時に動かす数（既定2。それ以上は順番待ち）。回数の上限はなし | できた |
-| 全身の子犬の絵 | 既定は写真をそのまま使う。**Higgsfield で作る方式を書いた**（`IMAGE_PROVIDER=higgsfield`。未検証・止めてある） |
-| 立体化 | 既定は**試験用**（もとの犬種のモデルを返す）。**Higgsfield**（`MODEL_PROVIDER=higgsfield`）と Meshy 直接の呼び出しを書いたが、どちらも**未検証・止めてある** |
+| 4方向の子犬の絵 | 既定は写真をそのまま使う。**Gemini の画像モデルで作る方式を書いた**（`IMAGE_PROVIDER=gemini`。本物では未実行） |
+| 立体化 | 既定は**試験用**（もとの犬種のモデルを返す）。**Meshy Multi-Image to 3D**（`MODEL_PROVIDER=meshy`。項目名は公式のソースで確認、本物では未実行） |
 | 骨と動き | 試験用／Blender（`server/Dockerfile` の `WITH_BLENDER=1`。この環境では未実行） |
 | Android | App Attest は iPhone だけ。Android 版を出すときに Play Integrity を足す |
 
 確かめたこと：テスト 105件（サーバーを2つ起動：確かめない設定で「同意なしは断る・作る・GLB を受け取る・写真が消える・回数の上限なし」、App Attest を必須にした設定で「署名なし・にせの証明・使い回し・知らない鍵を断る」）。ブラウザ版で「写真をえらぶ → 塗り替え → むかえる → できました」。iOS の書き出しと、`WANCHICCHI_APP_ATTEST=1` のときだけ権限が入ること。
 
-### Claude ＋ Higgsfield で動かす（2026-12-19 追加）
+### Google ＋ Meshy で動かす（2026-12-20。いまの構成）
 
-一ノ瀬さんの「段階2、一旦 claude と higgsfield で稼働できないかな？」を受けて、**Claude（犬かどうか・特徴の読み取り）＋ Higgsfield（全身の子犬の絵・立体化）** で動く形にした（`server/src/providers/higgsfield.ts`）。既定は今までどおり試験用（無料・外へ送らない）で、キーと確認の旗を入れたときだけ Higgsfield を呼ぶ。
+一ノ瀬さんの決定「Google+Meshyで渡して」により、**Anthropic（Claude）と Higgsfield は使わず、Google（Gemini API）と Meshy 公式 API の2つ**で組み直した。既成の3犬種を作った手順をそのまま自動化する形：
 
-調べてわかったこと：
-- **サーバーから呼べる公式の API がある**（Higgsfield Cloud。公式 SDK `higgsfield-ai/higgsfield-js` で確認）。認証は「キーID:シークレット」の組。受付 → 状態を待つ → 結果の URL、という流れ。不適切と判定（nsfw）や失敗のときはクレジットが戻る
-- **Higgsfield のモデル一覧に、写真1枚 → 模様付き GLB の立体化がある**（読み取り専用の Higgsfield コネクタで確認。クレジットは使っていない）：`image_to_3d`（中身は Meshy。模様・PBR・骨付けの項目あり）、Tripo H3.1、Hunyuan3D v3、Hyper3D Rodin Gen-2.5（Fast あり）。どれも出力は GLB
-- 写真を参照して絵を作るモデルもある（Nano Banana・FLUX Kontext・GPT Image など）→ 全身の子犬の絵に使う
-- Higgsfield の骨付けは人型向け（「動物はうまくいかないことがある」と説明に書いてある）ので、**骨と動きは今までどおり自前の Blender（rig.py）**で入れる
+| 工程 | 使うもの | 中身 |
+|---|---|---|
+| check：犬か・人や不適切なものが写っていないか・毛色や特徴 | **Gemini API**（`GEMINI_TEXT_MODEL`、既定 `gemini-flash-latest`） | 写真と文を送り、決まった形の JSON で返させる（`server/src/providers/google.ts`） |
+| image：4方向の子犬の絵（正面・左・後ろ・右） | **Gemini API の画像モデル**（Nano Banana の系統。`GEMINI_IMAGE_MODEL`、既定 `gemini-3.1-flash-image`） | まず正面を作り、残り3枚は写真と正面の絵を参照してそろえる。1匹・4本足で立つ・口を閉じる・しっぽが見える・無地の背景（既成犬の元の絵と同じ描き方） |
+| model：4枚 → 模様付き GLB | **Meshy Multi-Image to 3D**（`/openapi/v1/multi-image-to-3d`） | 1枚目を正面として読む。模様付き、PBR なし、約3万ポリゴン |
+| rig：骨と9つの動き | 自前の Blender（`rig.py`。今までどおり） | |
 
-確かめられていないこと（この環境から higgsfield.ai の資料が読めない）：
-- 上のモデルが **API キーで呼べるか**と、その**エンドポイント名・入力の項目名**（コネクタや CLI はアカウントのログインで動くもので、サーバーには使えない）
-- **1回あたりのクレジット数**。API は**サブスクとは別の前払いの残高**（最低 5ドルから）という情報があるが未確認
-- 利用規約：生成物の商用利用は制限されていないという情報があるが、**公開・有料アプリでの利用は Higgsfield の規約で一ノ瀬さんが確かめてください**
+既定は今までどおり試験用（無料・写真を外へ送らない）。キーと方式の環境変数を入れたときだけ本物を呼ぶ。
 
-そのため、エンドポイント名と項目名は環境変数で渡す形にして、`HIGGSFIELD_CONFIRMED=1` を付けるまでは本物を呼ばずに止まる。テストは偽の Higgsfield を相手に「鍵の形・写真の預け入れ・項目名・状態待ち・nsfw・GLB 以外を断る・旗がないと呼ばない」を確かめた。
+確かめたこと（公式のソースで）：
+- **Gemini**：公式 SDK `@google/genai`（github.com/googleapis/js-genai）で、呼び方・JSON の形の指定・画像の受け取り方・モデル名を確認。`gemini-3.1-flash-image` は SDK の見本の既定の画像モデル、`gemini-3-pro-image-preview` は「Nano Banana Pro」
+- **Meshy**：Meshy 公式の MCP サーバー（github.com/meshy-dev/meshy-mcp-server）のコードで、エンドポイント・項目名（`image_urls` は1〜4枚、URL か data URI）・状態の名前・`model_urls.glb` を確認。料金は**模様付きで 30 クレジット、形だけなら 20**（「2026-10 時点の Meshy の料金表と同じ」と記載）。作成の呼び出しが時間切れになっても Meshy 側では作られて料金がかかることがあるので、作り直しはしない
+- テストはにせの Gemini とにせの Meshy を相手に（4方向の順番と参照、JSON の形、ブロック時は 422、Meshy に送る中身とキーの形、失敗・GLB 以外・キーなし）
 
-#### Higgsfield で動かすために、してもらうこと
-1. **Higgsfield Cloud で API キーを発行**（キーID とシークレットの組）。API の残高（前払い）が要るかを画面で確認
-2. 同じ画面（API の資料・モデル一覧）で、**写真から絵を作るモデル**と**写真から 3D（GLB）を作るモデル**の**エンドポイント名・入力の項目名・1回のクレジット数**を見て、こちらに教えてください（値ではなく名前と料金だけ。キーは不要）
-3. Cloud Run の環境変数：`IMAGE_PROVIDER=higgsfield`、`MODEL_PROVIDER=higgsfield`、`HF_IMAGE_ENDPOINT`・`HF_3D_ENDPOINT`（2. の名前）、`RIG_PROVIDER=blender`、`ANALYZE_PROVIDER=claude`
-4. **秘密の値**（Secret Manager）：`HF_CREDENTIALS`（「キーID:シークレット」）、`ANTHROPIC_API_KEY`
-5. `HIGGSFIELD_CONFIRMED=1` は、2. の情報で呼び出しを合わせてから付けます。**初めて本物を呼ぶ前に、あらためて確認します**
+確かめられなかったこと（この環境から ai.google.dev・docs.meshy.ai が読めない）：
+- **Gemini の画像1枚の値段**と、**既成犬で使った版（Nano Banana / 2 / Pro）が API で呼べるか**。見込みは1枚 数円〜20円ほど（未確認）。Google の料金表で確かめてください。版はモデル名の環境変数で切り替えられる
+- **Gemini の無料枠では、送ったデータが Google の改善に使われることがある**（有料枠では使われない、というのが Google の規約の書き方のはず）。プライバシーポリシーに「写真をAIの学習に使いません」と書いているので、**請求先（課金）を有効にした有料枠のキー**を使ってください
+- Meshy に送った絵がどう扱われるか（保存期間・学習への利用）は Meshy の規約・API の設定で確認してください
+
+### 1体あたりの見込み（未確認の部分あり）
+
+| | 費用 | 時間 |
+|---|---|---|
+| Gemini 読み取り | 1円未満 | 数秒 |
+| Gemini 絵 4枚 | 数円〜80円ほど（モデルと解像度しだい。未確認） | 20〜60秒 |
+| Meshy 模様付き 30 クレジット | 約 $0.60（約90円。Pro プラン 月$20/1,000クレジットの場合） | 約1分 |
+| Blender 骨付け・Cloud Run | 1円未満 | 30秒〜1分ほど |
+| **合計** | **約 100〜170円** | **約2〜3分** |
 
 ## 8. 本物で試すために、してもらうこと（順番に）
 
 キーの値はこちらでは受け取りません（チャットにも貼らないでください）。
 
-1. **3D化のサービスを決める**：おすすめは **Meshy**。API に有料プラン（Pro 以上）が必要と調べていますが、この環境から Meshy の資料が読めなかったため、**プラン・1回のクレジット数・項目名は未確認**です
-2. **アカウントとキー**
-   - Meshy（または Tripo）：アカウント → API キー
-   - Anthropic：Claude Console のアカウント → API キー（写真の読み取り用。1回 数円）
+1. **Meshy**：アカウント → **Pro プラン以上**（月$20/1,000クレジット）→ API キー
+2. **Google**：Google AI Studio で API キー → **請求先（課金）を有効にする**（無料枠だと写真が改善に使われることがあるため）。画像モデルの1枚の値段を料金表で確認
 3. **Apple Developer**：Identifiers → `jp.ichinose.wanchicchi` → **App Attest** にチェック（無料）
 4. **サーバーを動かす場所**：**Google Cloud Run**（使った分だけ。動いていないときはほぼ0円。月の無料枠あり）
    - リポジトリのいちばん上で `docker build -f server/Dockerfile --build-arg WITH_BLENDER=1 -t wanchicchi-server .`
-   - 環境変数（秘密でないもの）：`ATTEST_MODE=ios`（Dockerfile の既定）、`ANALYZE_PROVIDER=claude`、`MODEL_PROVIDER=meshy`、`RIG_PROVIDER=blender`、`BILLING=off`
-   - **秘密の値**（Cloud Run のシークレット＝Secret Manager。yaml・リポジトリ・ログに書かない）：`ANTHROPIC_API_KEY`、`MESHY_API_KEY`
-   - `MESHY_CONFIRMED=1` は、こちらで Meshy の資料と照らし合わせて呼び出しを直してから付けます（それまでは Meshy を呼ばずに止まります）
+   - 環境変数（秘密でないもの）：`ATTEST_MODE=ios`（Dockerfile の既定）、`ANALYZE_PROVIDER=gemini`、`IMAGE_PROVIDER=gemini`、`MODEL_PROVIDER=meshy`、`RIG_PROVIDER=blender`、`BILLING=off`
+   - **秘密の値**（Cloud Run のシークレット＝Secret Manager。yaml・リポジトリ・ログに書かない）：`GEMINI_API_KEY`、`MESHY_API_KEY`
    - Cloud Run の「最大インスタンス数」は 1 にしてください（いまの保存先がインスタンスの中のファイルのため）
 5. **アプリのビルドの環境変数**（Codemagic。どちらも秘密の値ではない）：`EXPO_PUBLIC_ANALYZE_URL`（Cloud Run の URL）、`WANCHICCHI_APP_ATTEST=1`（3. のあとで）→ TestFlight（ビルドの前にあらためて確認します）
-6. **1回あたりの実費の目安**：Claude 数円 ＋ Meshy 30〜100円 ＋ Cloud Run 1円未満 → **およそ 50〜150円**。最初は 3〜5回の試験で数百円ほど
 
-**初めて本物の有料サービスを呼ぶ前には、こちらから確認します。**
+**初めて本物の Gemini・Meshy を呼ぶ前には、こちらから確認します。**最初は 3〜5体の試験で 300〜900円ほどの見込みです。
 
 ## 9. 公開（有料化）までに必要なこと
 
@@ -143,10 +148,10 @@
   - App Store Connect の **有料アプリ契約**（銀行・税の情報）と、課金アイテムの登録が必要
 - **保存先を長く残るものに**：端末の登録・クレジットを Firestore など、モデルを Cloud Storage などへ（いまはインスタンスの中のファイル）
 - 全身の子犬の絵の工程を足すか決める（足さないなら「全身が写った写真」の案内）
-- 本物の3D化（Meshy）と骨付け（Blender）を本番の写真で確かめる
+- 本物の絵（Gemini）・3D化（Meshy）・骨付け（Blender）を本番の写真で確かめる
 
 ### App Store の審査で見られるところ
-- **外部の AI に個人のデータを送ることの明示と許可**（ガイドライン 5.1.2）：同意の画面に送り先（Anthropic・3D作成の委託先）の名前を出し、同意しないと送らない作りにした。3D作成の委託先は `src/lib/config.ts` の `photoVendors.model3d`（いまは Higgsfield）
+- **外部の AI に個人のデータを送ることの明示と許可**（ガイドライン 5.1.2）：同意の画面に送り先（Google・Meshy）の名前を出し、同意しないと送らない作りにした。3D作成の委託先は `src/lib/config.ts` の `photoVendors.model3d`（いまは Meshy。読み取りと絵は photoVendors.analyze の Google）
 - **プライバシーの詳細（App Privacy）**：「写真」を収集（目的：アプリの機能。ユーザーに紐づけない・トラッキングなし）、「購入履歴」（課金を始めたら）。App Attest の鍵の識別子は「デバイス ID」に当たるか確認して申告
 - **アカウントの削除**：いまはアカウントがないので不要（アカウントを作る場合は、アプリ内で削除できることが必要）
 - **消耗型の課金**：作れなかったときの扱い（クレジットを戻す）を説明に書く。生成物の当たり外れがあることも説明に書く
