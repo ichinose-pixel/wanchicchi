@@ -67,5 +67,6 @@ createServer(async (req, res) => {
   console.log(`wanchicchi server: http://localhost:${PORT} (analyze=${analyzeProvider}, image=${providers().image}, model=${providers().model}, rig=${providers().rig}, attest=${attestMode}, billing=${billingOn ? "on" : "off"})`);
   if (attestMode === "off") console.warn("ATTEST_MODE=off: 本物のアプリかどうかを確かめていません。公開するサーバーでは ATTEST_MODE=ios にしてください");
   sweep(Date.now(), true).catch(() => {});
-  setInterval(() => sweep().catch(() => {}), 3_600_000).unref();
+  const timer: { unref?: () => void } = setInterval(() => sweep().catch(() => {}), 3_600_000) as never;
+  timer.unref?.();
 });
