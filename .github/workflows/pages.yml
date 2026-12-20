@@ -1,0 +1,43 @@
+# main に入るたびに、ブラウザで遊べる web 版を作って gh-pages ブランチに置く（GitHub Pages で公開）。
+# 公開リポジトリなので GitHub Actions・Pages は無料。秘密の値は使わない（写真からの生成サーバーの URL も入れない）。
+name: web-pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: web-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: web 版を作る
+        env:
+          WEB_BASE_URL: /wanchicchi
+          EXPO_NO_TELEMETRY: "1"
+        run: |
+          npx expo export -p web --output-dir dist
+          cp dist/index.html dist/404.html
+          touch dist/.nojekyll
+      - name: gh-pages ブランチに置く
+        run: |
+          cd dist
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "GitHub Pages: web版（main ${GITHUB_SHA::7}）"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
