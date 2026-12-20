@@ -24,9 +24,8 @@ const blush = (cx, cy, dx) => [-1, 1].map((s) => `<ellipse cx="${cx + s * dx}" c
 const frame = (bg, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>${bg.defs}</defs><rect width="1024" height="1024" fill="${bg.fill}"/>${body}</svg>`;
 
 // A：ひょっこり柴（空色）。顔が画面いっぱい、下の縁に前足をかける
-const A = frame(
-  { defs: `<radialGradient id="g" cx="50%" cy="30%" r="80%"><stop offset="0" stop-color="#9FE3F5"/><stop offset="1" stop-color="#3AA6DA"/></radialGradient>`, fill: "url(#g)" },
-  `
+const A_BG = { defs: `<radialGradient id="g" cx="50%" cy="30%" r="80%"><stop offset="0" stop-color="#9FE3F5"/><stop offset="1" stop-color="#3AA6DA"/></radialGradient>`, fill: "url(#g)" };
+const A_BODY = `
   <circle cx="160" cy="170" r="26" fill="#fff" opacity="0.55"/><circle cx="880" cy="250" r="16" fill="#fff" opacity="0.5"/><circle cx="830" cy="140" r="9" fill="#fff" opacity="0.6"/>
   <g stroke="${O}" stroke-width="${W}" stroke-linejoin="round">
     <path d="M200 470 L250 150 Q262 110 300 130 L470 300 Z" fill="#F0913F"/>
@@ -42,8 +41,8 @@ const A = frame(
   ${mouth(512, 770, 90)}
   <g stroke="${O}" stroke-width="${W}" fill="#FFF4E2"><path d="M220 1040 Q220 900 330 900 Q440 900 440 1040 Z"/><path d="M584 1040 Q584 900 694 900 Q804 900 804 1040 Z"/></g>
   <g stroke="${O}" stroke-width="${W * 0.7}" stroke-linecap="round"><path d="M300 945 V990"/><path d="M360 945 V990"/><path d="M664 945 V990"/><path d="M724 945 V990"/></g>
-  `,
-);
+  `;
+const A = frame(A_BG, A_BODY);
 
 // B：トイプードル（ミント）。もこもこの輪郭とハートのタグの首輪
 const puff = (cx, cy, r, n, fill) => {
@@ -98,6 +97,8 @@ const C = frame(
   `,
 );
 
+module.exports = { A, A_BG, A_BODY, frame };
+if (require.main !== module) return;
 const OUT = require("path").resolve(__dirname, "../../docs/icon-proposals");
 process.chdir(OUT);
 (async () => {
