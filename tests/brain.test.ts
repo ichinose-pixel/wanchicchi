@@ -136,9 +136,24 @@ test("向き直るときは、すわったまま回らずに足ぶみして、�
     b = step(b, 1 / 30, rand).b;
     const dy = Math.abs(Math.atan2(Math.sin(b.yaw - prevYaw), Math.cos(b.yaw - prevYaw)));
     if (b.clip === "sit") assert.ok(dy < 1e-6, `すわったまま回った (${i})`);
-    if (dy > 0 && b.clip === "walk") sawTurnWalking = true;
+    if (dy > 0 && (b.clip === "turn" || b.clip === "walk")) sawTurnWalking = true;
     assert.ok(dy <= 3.2 / 30 + 1e-6, `回るのが速すぎる (${i})`);
     prevYaw = b.yaw;
   }
   assert.ok(sawTurnWalking);
+});
+
+test("その場で向き直るときは、足ぶみ（turn）の動きで回る", () => {
+  // もう前に来ていて、カメラに背を向けている
+  let b: BrainState = { ...createBrain("normal"), pos: { x: 0, z: 0.75 }, yaw: Math.PI };
+  b = { ...b, queue: [], nextWhim: 1e9 };
+  b = command(b, { type: "trick", trick: "sit" });
+  let turned = 0;
+  let prevYaw = b.yaw;
+  for (let i = 0; i < 120; i++) {
+    b = step(b, 1 / 30, () => 0.5).b;
+    if (b.yaw !== prevYaw && b.clip === "turn") turned++;
+    prevYaw = b.yaw;
+  }
+  assert.ok(turned > 10, `${turned}`);
 });

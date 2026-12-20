@@ -27,6 +27,8 @@ import type { PlaceId } from "../lib/places";
 import { blobShadow, tennisBall } from "./textures";
 import { dressUp } from "./outfit3d";
 import { Platform } from "react-native";
+import { breath, carryPhase, earAngles, exert, lookPitch, newEars, stepEars, sway } from "./motion";
+import { gaitTimeScale, makeTurnClip, measureStride, smoothNeckWeights } from "./rigTune";
 
 /** 撮影。frames を渡すと、そのコマ数だけ描いてから撮る（動きが画面に届くのを待つ） */
 export type Capture = (frames?: number) => Promise<string | null>;
@@ -198,7 +200,7 @@ const LOOKING: Clip[] = ["idle", "sit", "wag", "lie"];
 /** 足の長さを変えたぶん体を持ち上げる骨（足先） */
 const PAWS = ["handL", "handR", "footL", "footR"];
 
-type Bones = Record<"head" | "neck" | "spine" | "chest" | "forearmL" | "forearmR" | "handL" | "handR" | "shinL" | "shinR" | "footL" | "footR", THREE.Bone | undefined>;
+type Bones = Record<"head" | "neck" | "spine" | "chest" | "hips" | "earL" | "earR" | "forearmL" | "forearmR" | "handL" | "handR" | "shinL" | "shinR" | "footL" | "footR", THREE.Bone | undefined>;
 
 type WorldProps = {
   gltf: GLTF;
@@ -260,6 +262,11 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     });
     const bodies: THREE.SkinnedMesh[] = [];
     m.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && bodies.push(o as THREE.SkinnedMesh));
+    // 首まわりの重みをなじませる（首をひねったとき、一か所で折れたり細く伸びたりしないように）。毛の層も同じ形を使う
+    for (const b of bodies) {
+      const idx = ["chest", "neck", "head"].map((n) => b.skeleton.bones.findIndex((x) => x.name === n)).filter((i) => i >= 0);
+      smoothNeckWeights(b.geometry, idx);
+    }
     // 毛の長さは犬種ごと。0 なら毛の層を重ねない（つやのある短毛のダックスフンド）
     const fur: FurOptions = { ...FUR, length: FUR.length * (spec.fur ?? 1) };
     const shells = spec.fur === 0 ? [] : bodies.flatMap((b) => addFur(b, { ...fur, scale: spec.length / 0.42 }));
@@ -291,12 +298,37 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     (Object.keys(bones) as (keyof Bones)[]).forEach((k) => (r[k] = bones[k]?.position.y));
     return r;
   }, [bones]);
+  // 休み姿勢（足ぶみの動きを作る元）と、歩く・走る動きの歩幅の速さ（足がすべらないよう体の速さに合わせる）
+  const gait = useMemo(() => {
+    const rest = new Map<string, { q: THREE.Quaternion; p: THREE.Vector3 }>();
+    model.traverse((o) => (o as THREE.Bone).isBone && rest.set(o.name, { q: o.quaternion.clone(), p: o.position.clone() }));
+    const feet = PAWS.map((k) => bones[k as keyof Bones]).filter((x): x is THREE.Bone => !!x);
+    const m: Partial<Record<Clip, { speed: number; sweep: number }>> = {};
+    for (const clip of gltf.animations) if (clip.name === "walk" || clip.name === "run") m[clip.name as Clip] = measureStride(model, clip, feet);
+    const stride: Partial<Record<Clip, number>> = { walk: m.walk?.speed, run: m.run?.speed };
+    // 走る動き（ギャロップ）は床に着いている間が短く測りにくいので、歩く動きとの足の振り幅の比で見積もる
+    if (!stride.run && stride.walk && m.walk?.sweep && m.run?.sweep) stride.run = (stride.walk * m.run.sweep) / m.walk.sweep;
+    // 測るときに動かした骨を休み姿勢に戻す
+    model.traverse((o) => {
+      const r = rest.get(o.name);
+      if (r && (o as THREE.Bone).isBone) {
+        o.quaternion.copy(r.q);
+        o.position.copy(r.p);
+      }
+    });
+    const walk = gltf.animations.find((c) => c.name === "walk");
+    return { rest, stride, turn: walk ? makeTurnClip(walk, rest) : null };
+  }, [gltf, model, bones]);
   const mixer = useMemo(() => new THREE.AnimationMixer(model), [model]);
   const actions = useMemo(() => {
     const out: Partial<Record<Clip, THREE.AnimationAction>> = {};
     for (const clip of gltf.animations) out[clip.name as Clip] = mixer.clipAction(clip);
+    if (gait.turn) out.turn = mixer.clipAction(gait.turn);
     return out;
-  }, [gltf, mixer]);
+  }, [gltf, mixer, gait]);
+  // 毎コマの小さな動き（呼吸・ゆれ・耳）の状態
+  const [seed] = useState(() => Math.random() * 10); // 犬ごとに、ゆれ方を少しずつ変える
+  const life = useRef({ exert: 0, still: 0, pitch: 0, speed: 0, prev: null as Vec | null, ears: newEars(), seed });
   const playing = useRef<Clip | null>(null);
   useEffect(() => dressUp(model, outfit ?? { collar: null, bandana: null }), [model, outfit?.collar, outfit?.bandana]);
 
@@ -348,7 +380,7 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     onEvent?.(e);
   };
 
-  const tmp = useMemo(() => ({ v: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0) }), []);
+  const tmp = useMemo(() => ({ v: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0), fwd: new THREE.Vector3(), left: new THREE.Vector3(), dir: new THREE.Vector3() }), []);
 
   // 動きが重い端末では、毛の層を半分に減らす（最初の数秒の描画時間で判断）
   const perf = useRef({ t: 0, frames: 0, done: false });
@@ -382,19 +414,32 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
 
     // 動きの切り替え（なめらかに混ぜる）
     if (playing.current !== b.clip) {
-      const next = actions[b.clip];
+      const next = actions[b.clip] ?? (b.clip === "turn" ? actions.walk : undefined);
       const prev = playing.current ? actions[playing.current] : undefined;
       if (next) {
-        next.reset().setEffectiveWeight(1).fadeIn(prev ? CLIP_FADE : 0).play();
-        prev?.fadeOut(CLIP_FADE);
+        // 歩く⇔走る⇔足ぶみは、足の運びを引きついで少し長めに混ぜる（足がばたつかない）
+        const phase = prev ? carryPhase(playing.current, b.clip, prev.time / Math.max(1e-3, prev.getClip().duration)) : 0;
+        const gaitSwap = phase > 0 || (prev && carryPhase(playing.current, b.clip, 0.5) > 0);
+        next.reset().setEffectiveWeight(1).fadeIn(prev ? (gaitSwap ? 0.4 : CLIP_FADE) : 0).play();
+        seek(next, phase * next.getClip().duration);
+        prev?.fadeOut(gaitSwap ? 0.4 : CLIP_FADE);
       }
       playing.current = b.clip;
     }
     // 食べている間、皿の中身が少しずつ減る
     if (b.clip === "eat" && food.amount > 0 && dist(b.pos, ROOM.bowl) < 0.6) food.amount = Math.max(0.08, food.amount - dt / 4.5);
 
-    // 大きくなると歩幅が広がるので、足の動きを少しゆっくりにする
-    mixer.update(dt / Math.sqrt(size));
+    // 足の動きの速さ。歩く・走るは体が実際に進んだ速さに合わせる（足が床をすべって見えないように）。
+    // ほかは、大きくなるほど少しゆっくり
+    const Lf = life.current;
+    const moved = Lf.prev ? dist(b.pos, Lf.prev) / Math.max(dt, 1e-3) : 0;
+    Lf.prev = b.pos;
+    Lf.speed += (moved - Lf.speed) * Math.min(1, dt * 8);
+    const holderScale = (size * 0.42) / spec.length;
+    const slow = 1 / Math.sqrt(size);
+    const cur = actions[b.clip] ?? (b.clip === "turn" ? actions.walk : undefined);
+    cur?.setEffectiveTimeScale(b.clip === "walk" || b.clip === "run" ? gaitTimeScale(Lf.speed, gait.stride[b.clip] ?? 0, holderScale, slow) : slow);
+    mixer.update(dt);
     model.updateMatrixWorld(true);
     const before = lowestPaw(bones, tmp.v);
 
@@ -430,6 +475,44 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     // 首をかしげる（頭の骨は前向きが +Y なので、Y まわりに回すと首をかしげる）
     const tiltLeft = b.fx.tilt - b.t;
     if (tiltLeft > 0 && bones.head) bones.head.rotateY(0.42 * Math.min(1, tiltLeft * 3, (1.6 - tiltLeft) * 4 + 0.2));
+
+    // ---- 生きている感じを足す（アニメーションの上に小さく）
+    const fwd = tmp.fwd.set(Math.sin(b.yaw), 0, Math.cos(b.yaw));
+    const left = tmp.left.set(-Math.cos(b.yaw), 0, Math.sin(b.yaw)); // この軸で＋に回すと鼻先が上がる
+    // 呼吸：走ったあとはハアハアと速く
+    Lf.exert = exert(Lf.exert, b.clip === "run", dt);
+    const br = breath(b.t, Lf.exert);
+    rotateWorld(bones.chest, left, br, tmp);
+    rotateWorld(bones.spine, left, -br * 0.5, tmp);
+    // 止まっているときの小さなゆれ（重心の移動・頭の小さな動き）。じっと固まると人形っぽい
+    const still = b.clip === "idle" || b.clip === "sit" || b.clip === "wag" || b.clip === "lie" || b.clip === "eat" ? 1 : 0;
+    Lf.still += (still - Lf.still) * Math.min(1, dt * 2);
+    if (Lf.still > 0.01) {
+      const sw = sway(b.t, Lf.seed);
+      rotateWorld(bones.hips, fwd, sw.roll * Lf.still, tmp);
+      rotateWorld(bones.chest, fwd, -sw.roll * 0.6 * Lf.still, tmp);
+      rotateWorld(bones.head, tmp.up, sw.yaw * Lf.still, tmp);
+      rotateWorld(bones.head, left, sw.pitch * Lf.still, tmp);
+    }
+    // カメラ（飼い主）の方を見るときは、顔も少し上げる。首 4・頭 6 の割合で
+    let pitchWant = 0;
+    if (bones.head && L.amount > 0.01) {
+      bones.head.getWorldPosition(tmp.v);
+      pitchWant = lookPitch(tmp.v.y, camera.position.y, Math.hypot(camera.position.x - tmp.v.x, camera.position.z - tmp.v.z)) * 0.7 * L.amount;
+    }
+    Lf.pitch += THREE.MathUtils.clamp((pitchWant - Lf.pitch) * Math.min(1, dt * 4), -1.5 * dt, 1.5 * dt);
+    // 上げる軸は「カメラへの向き」に直角な横の軸（体の横の軸だと、横を向いているときに首がねじれて見える）
+    const toCamDir = tmp.dir.set(camera.position.x - b.pos.x, 0, camera.position.z - b.pos.z);
+    const pitchAxis = toCamDir.lengthSq() > 1e-6 ? toCamDir.normalize().cross(tmp.up) : left;
+    rotateWorld(bones.neck, pitchAxis, Lf.pitch * 0.4, tmp);
+    rotateWorld(bones.head, pitchAxis, Lf.pitch * 0.6, tmp);
+    // 耳：ときどき片方がピクッと動く（立ち耳の犬だけ。たれ耳の犬は耳の骨がない）
+    if (bones.earL || bones.earR) {
+      Lf.ears = stepEars(Lf.ears, b.t, Math.random);
+      const [el, er] = earAngles(Lf.ears, b.t, b.clip === "sleep" ? 0.15 : 0.35);
+      rotateWorld(bones.earL, left, el, tmp);
+      rotateWorld(bones.earR, left, er, tmp);
+    }
 
     // 足を伸ばしたぶん、床にめり込まないよう持ち上げる
     model.updateMatrixWorld(true);
@@ -587,7 +670,7 @@ const BALL_R = 0.034;
 /** 毛皮の設定（子犬のふわふわの毛。長さはモデルの単位で、全長 0.42 に対して） */
 // 毛は細かく（density）、少し短く。粗いと横や斜めから見たとき毛の塊が平たい鱗のように見えた（ペラペラ）
 const FUR: FurOptions = { layers: 14, length: 0.0088, density: 2.4 };
-const emptyBones: Record<keyof Bones, true> = { head: true, neck: true, spine: true, chest: true, forearmL: true, forearmR: true, handL: true, handR: true, shinL: true, shinR: true, footL: true, footR: true };
+const emptyBones: Record<keyof Bones, true> = { head: true, neck: true, spine: true, chest: true, hips: true, earL: true, earR: true, forearmL: true, forearmR: true, handL: true, handR: true, shinL: true, shinR: true, footL: true, footR: true };
 
 /** 骨の付け根の位置を、元の長さの k 倍にする（関節の位置をずらして伸ばす） */
 function setLen(bone: THREE.Bone | undefined, restY: number | undefined, k: number) {
@@ -601,6 +684,11 @@ function rotateWorld(bone: THREE.Bone | undefined, axis: THREE.Vector3, angle: n
   const local = axis.clone().applyQuaternion(t.q.invert());
   t.q2.setFromAxisAngle(local, angle);
   bone.quaternion.premultiply(t.q2);
+}
+
+/** 動きの再生位置を変える（足の運びを引きつぐとき） */
+function seek(action: THREE.AnimationAction, time: number) {
+  action.time = time;
 }
 
 function lowestPaw(bones: Bones, v: THREE.Vector3) {

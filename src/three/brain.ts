@@ -7,7 +7,7 @@ import type { Mood, Stage } from "../lib/types";
 export type Personality = "amaenbo" | "yancha" | "ottori" | "orikou";
 
 /** GLB に入っている動きの名前（scripts/dog3d/rig.py と同じ） */
-export type Clip = "idle" | "walk" | "run" | "sit" | "lie" | "sleep" | "eat" | "wag" | "shake" | "paw" | "bow";
+export type Clip = "idle" | "walk" | "run" | "turn" | "sit" | "lie" | "sleep" | "eat" | "wag" | "shake" | "paw" | "bow";
 
 /** しつけ・芸（src/lib/tricks.ts と同じ）。tilt は「わからなくて首をかしげる」 */
 export type Trick = "sit" | "down" | "paw" | "wait" | "spin" | "tilt";
@@ -365,7 +365,8 @@ export function step(b: BrainState, dt: number, rand: () => number = Math.random
     if (turning) {
       const yaw = turnToward(s.yaw, angleTo(s.pos, face!), TURN_STEP * dt);
       const started = { ...task, turning: true, until: (task.until ?? t) + dt };
-      return { b: { ...s, yaw, clip: "walk", queue: [started, ...s.queue.slice(1)] }, events };
+      // 足ぶみで向き直る（"turn" は歩く動きの歩幅を小さくしたもの。DogWorld が作る）
+      return { b: { ...s, yaw, clip: "turn", queue: [started, ...s.queue.slice(1)] }, events };
     }
     const queue = t >= task.until ? s.queue.slice(1) : task.turning ? [{ ...task, turning: false }, ...s.queue.slice(1)] : s.queue;
     return { b: { ...s, clip: task.clip, queue }, events };
