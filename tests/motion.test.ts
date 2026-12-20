@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three";
 import { breath, carryPhase, earAngles, exert, lookPitch, newEars, stepEars, sway } from "../src/three/motion";
-import { gaitTimeScale, makeTurnClip, smoothNeckWeights, strideSpeed } from "../src/three/rigTune";
+import { gaitTimeScale, makeTurnClip, restorePose, savePose, smoothNeckWeights, strideSpeed } from "../src/three/rigTune";
 
 test("呼吸：ふだんはゆっくり小さく、走ったあとは速く大きく、しばらくでおさまる", () => {
   const peak = (lv: number) => Math.max(...Array.from({ length: 400 }, (_, i) => Math.abs(breath(i / 100, lv))));
@@ -177,4 +177,32 @@ test("その場の足ぶみ：足の振りが小さくなり、長さは同じ",
   };
   // 足先の名前は foot で始まるので足の扱い（半分）
   assert.ok(Math.abs(range(turn) - range(clip) * 0.5) < 1e-6);
+});
+
+test("動かない骨（値が一定の動き）に毎コマ回転を足しても、たまっていかない", () => {
+  const root = new THREE.Group();
+  const neck = new THREE.Bone();
+  neck.name = "neck";
+  root.add(neck);
+  // 書き出した GLB と同じ、値が一定のとき（キー 2 つ、STEP）
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.3);
+  const track = new THREE.QuaternionKeyframeTrack("neck.quaternion", [0, 1], [...q.toArray(), ...q.toArray()], THREE.InterpolateDiscrete);
+  const run = (fix: boolean) => {
+    neck.quaternion.identity();
+    const mixer = new THREE.AnimationMixer(root);
+    mixer.clipAction(new THREE.AnimationClip("wag", 1, [track])).play();
+    const pose = new Map<THREE.Object3D, THREE.Quaternion>();
+    const add = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.05);
+    for (let i = 0; i < 60; i++) {
+      if (fix) restorePose(pose);
+      mixer.update(1 / 30);
+      if (fix) savePose(pose, [neck]);
+      neck.quaternion.premultiply(add);
+    }
+    return neck.quaternion.angleTo(q);
+  };
+  // 戻さないと 60 コマぶんたまる（three.js の仕組みの確認）
+  assert.ok(run(false) > 1);
+  // 戻せば、足した 1 コマぶんだけ
+  assert.ok(Math.abs(run(true) - 0.05) < 1e-3, `${run(true)}`);
 });

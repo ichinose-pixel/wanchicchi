@@ -28,7 +28,7 @@ import { blobShadow, tennisBall } from "./textures";
 import { dressUp } from "./outfit3d";
 import { Platform } from "react-native";
 import { breath, carryPhase, earAngles, exert, lookPitch, newEars, stepEars, sway } from "./motion";
-import { gaitTimeScale, makeTurnClip, measureStride, smoothNeckWeights } from "./rigTune";
+import { gaitTimeScale, makeTurnClip, measureStride, restorePose, savePose, smoothNeckWeights } from "./rigTune";
 
 /** 撮影。frames を渡すと、そのコマ数だけ描いてから撮る（動きが画面に届くのを待つ） */
 export type Capture = (frames?: number) => Promise<string | null>;
@@ -326,6 +326,8 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     if (gait.turn) out.turn = mixer.clipAction(gait.turn);
     return out;
   }, [gltf, mixer, gait]);
+  // 足す回転の前の、動きそのものの姿勢（骨 → 回転）
+  const pose = useRef(new Map<THREE.Bone, THREE.Quaternion>());
   // 毎コマの小さな動き（呼吸・ゆれ・耳）の状態
   const [seed] = useState(() => Math.random() * 10); // 犬ごとに、ゆれ方を少しずつ変える
   const life = useRef({ exert: 0, still: 0, pitch: 0, speed: 0, prev: null as Vec | null, ears: newEars(), seed });
@@ -439,7 +441,11 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     const slow = 1 / Math.sqrt(size);
     const cur = actions[b.clip] ?? (b.clip === "turn" ? actions.walk : undefined);
     cur?.setEffectiveTimeScale(b.clip === "walk" || b.clip === "run" ? gaitTimeScale(Lf.speed, gait.stride[b.clip] ?? 0, holderScale, slow) : slow);
+    // 毎コマ上に足している回転（見る向き・呼吸・ゆれ・耳）を、いったん元の動きの姿勢に戻してから動きを進める。
+    // three.js の mixer は、値が前のコマと同じ骨（動かない骨）を書き直さないので、戻さないと足した回転がたまっていく
+    restorePose(pose.current);
     mixer.update(dt);
+    savePose(pose.current, ADDITIVE.map((k) => bones[k]));
     model.updateMatrixWorld(true);
     const before = lowestPaw(bones, tmp.v);
 
@@ -685,6 +691,9 @@ function rotateWorld(bone: THREE.Bone | undefined, axis: THREE.Vector3, angle: n
   t.q2.setFromAxisAngle(local, angle);
   bone.quaternion.premultiply(t.q2);
 }
+
+/** 毎コマ回転を足す骨 */
+const ADDITIVE = ["hips", "spine", "chest", "neck", "head", "earL", "earR"] as const;
 
 /** 動きの再生位置を変える（足の運びを引きつぐとき） */
 function seek(action: THREE.AnimationAction, time: number) {

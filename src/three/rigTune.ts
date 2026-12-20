@@ -214,3 +214,21 @@ export function gaitTimeScale(speed: number, stride: number, scale: number, fall
   if (!(stride > 0) || !(scale > 0)) return fallback;
   return THREE.MathUtils.clamp(speed / (stride * scale), min, max);
 }
+
+/**
+ * 毎コマ回転を足す骨の、足す前の姿勢を覚える。three.js の mixer は値が前のコマと同じ骨を書き直さないので、
+ * 次のコマで動きを進める前に restorePose で戻さないと、足した回転がたまっていく（首がどんどん反り返る）
+ */
+export function savePose(pose: Map<THREE.Object3D, THREE.Quaternion>, bones: (THREE.Object3D | undefined)[]) {
+  for (const b of bones) {
+    if (!b) continue;
+    const q = pose.get(b);
+    if (q) q.copy(b.quaternion);
+    else pose.set(b, b.quaternion.clone());
+  }
+}
+
+/** 覚えておいた姿勢に戻す（前のコマで足した回転を消す） */
+export function restorePose(pose: Map<THREE.Object3D, THREE.Quaternion>) {
+  pose.forEach((q, b) => b.quaternion.copy(q));
+}
