@@ -206,3 +206,52 @@ test("動かない骨（値が一定の動き）に毎コマ回転を足して�
   // 戻せば、足した 1 コマぶんだけ
   assert.ok(Math.abs(run(true) - 0.05) < 1e-3, `${run(true)}`);
 });
+
+test("鼻先の向き：横を向いた頭を測る", async () => {
+  const { snoutYaw, bindUpAxis } = await import("../src/three/rigTune");
+  // 頭の骨（付け根 z=0）と、右（-X）へ 20° 向いた細長い頭
+  const head = new THREE.Bone();
+  head.name = "head";
+  const root = new THREE.Bone();
+  root.name = "root";
+  root.add(head);
+  const a = (-20 * Math.PI) / 180;
+  const pos: number[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const r = i / 40;
+    for (const w of [-0.01, 0.01]) pos.push(Math.sin(a) * r + Math.cos(a) * w, 0, Math.cos(a) * r - Math.sin(a) * w);
+  }
+  const n = pos.length / 3;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(Array.from({ length: n }, () => [1, 0, 0, 0]).flat(), 4));
+  g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [1, 0, 0, 0]).flat(), 4));
+  const mesh = new THREE.SkinnedMesh(g, new THREE.MeshBasicMaterial());
+  mesh.add(root);
+  mesh.bind(new THREE.Skeleton([root, head]));
+  const yaw = snoutYaw(mesh);
+  assert.ok(Math.abs(yaw - a) < 0.03, `${(yaw * 180) / Math.PI}`);
+  const ax = bindUpAxis(mesh, "head")!;
+  assert.ok(Math.abs(ax.y - 1) < 1e-6);
+});
+
+test("においを嗅ぐ：ときどき始まり、走ったり飼い主を見たりしたらすぐやめる", async () => {
+  const { newSniff, stepSniff, headLead } = await import("../src/three/motion");
+  let seed = 5;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  let s = newSniff(0);
+  let on = 0;
+  for (let i = 0; i < 30 * 60; i++) {
+    s = stepSniff(s, i / 30, true, rand);
+    if (i / 30 < s.until) on++;
+  }
+  // 1 分のうち、嗅いでいるのは 1〜4 割ほど
+  assert.ok(on / 1800 > 0.1 && on / 1800 < 0.4, `${on / 1800}`);
+  s = { until: 100, next: 200 };
+  s = stepSniff(s, 50, false, rand);
+  assert.equal(s.until, 50);
+  // 頭が先に行き先を向く（向きの差の 8 割、上限あり）
+  assert.ok(Math.abs(headLead(0, 0.5) - 0.4) < 1e-9);
+  assert.equal(headLead(0, 3), 0.6);
+  assert.equal(headLead(0, -3), -0.6);
+});

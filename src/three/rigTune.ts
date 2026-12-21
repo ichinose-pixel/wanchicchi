@@ -232,3 +232,46 @@ export function savePose(pose: Map<THREE.Object3D, THREE.Quaternion>, bones: (TH
 export function restorePose(pose: Map<THREE.Object3D, THREE.Quaternion>) {
   pose.forEach((q, b) => b.quaternion.copy(q));
 }
+
+/**
+ * 休み姿勢で、鼻先が体のまっすぐ前からどれだけ横を向いているか（ラジアン、＋で犬の左＝+X）。
+ * 生成したモデルは、写真のポーズのまま頭が少し横を向いていることがある（柴犬の子犬は右へ 27° ほど）。
+ * 頭の骨で動く頂点のうち、いちばん前（鼻先）の平均の位置と、頭の付け根の位置から測る。測れなければ 0
+ */
+export function snoutYaw(mesh: THREE.SkinnedMesh, head = "head") {
+  const k = mesh.skeleton.bones.findIndex((b) => b.name === head);
+  const geo = mesh.geometry;
+  const pos = geo.getAttribute("position");
+  const si = geo.getAttribute("skinIndex");
+  const sw = geo.getAttribute("skinWeight");
+  if (k < 0 || !pos || !si || !sw) return 0;
+  const joint = new THREE.Vector3().setFromMatrixPosition(mesh.skeleton.boneInverses[k].clone().invert());
+  const v = new THREE.Vector3();
+  const pts: THREE.Vector3[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    let w = 0;
+    for (let j = 0; j < 4; j++) if (si.getComponent(i, j) === k) w += sw.getComponent(i, j);
+    if (w > 0.5) pts.push(v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix).clone());
+  }
+  if (pts.length < 20) return 0;
+  // 鼻先：頭の付け根からいちばん前の点までの長さの、前から 2 割の範囲
+  const zmax = Math.max(...pts.map((p) => p.z));
+  const len = zmax - joint.z;
+  if (!(len > 1e-4)) return 0;
+  const tip = pts.filter((p) => p.z > zmax - len * 0.2);
+  const tx = tip.reduce((a, p) => a + p.x, 0) / tip.length;
+  const tz = tip.reduce((a, p) => a + p.z, 0) / tip.length;
+  return Math.atan2(tx - joint.x, tz - joint.z);
+}
+
+/**
+ * 骨を「休み姿勢での上（+Y）」の軸まわりに回すための、骨の中での軸。
+ * 首・頭にかけると、動きの姿勢をこわさずに、頭の向きだけを左右に直せる
+ */
+export function bindUpAxis(mesh: THREE.SkinnedMesh, bone: string) {
+  const k = mesh.skeleton.bones.findIndex((b) => b.name === bone);
+  if (k < 0) return null;
+  const q = new THREE.Quaternion();
+  mesh.skeleton.boneInverses[k].clone().invert().decompose(new THREE.Vector3(), q, new THREE.Vector3());
+  return new THREE.Vector3(0, 1, 0).applyQuaternion(q.invert()).normalize();
+}

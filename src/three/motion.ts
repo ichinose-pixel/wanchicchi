@@ -70,3 +70,25 @@ export function carryPhase(prev: string | null, next: string, phase: number) {
   const gait = (c: string | null) => c === "walk" || c === "run" || c === "turn";
   return gait(prev) && gait(next) ? phase - Math.floor(phase) : 0;
 }
+
+/**
+ * においを嗅ぐ：ゆっくり歩いているときや立っているとき、ときどき鼻を床に近づける（本物の犬は散歩の時間の多くを嗅いで過ごす）。
+ * until までが嗅いでいる間。next から先に、また嗅ぐことがある
+ */
+export type Sniff = { until: number; next: number };
+
+export const newSniff = (t = 0): Sniff => ({ until: 0, next: t + 4 });
+
+export function stepSniff(s: Sniff, t: number, ok: boolean, rand: () => number): Sniff {
+  // 嗅げない間（走る・飼い主を見る・物をくわえている）は、すぐやめる
+  if (!ok) return t < s.until ? { until: t, next: Math.max(s.next, t + 2) } : s;
+  if (t < s.next) return s;
+  const until = t + 1.2 + rand() * 1.8;
+  return { until, next: until + 5 + rand() * 9 };
+}
+
+/** 頭の向きの先回り：向きを変えるときは、頭が先に行き先を向き、体があとから追う（ラジアン） */
+export function headLead(bodyYaw: number, targetYaw: number, max = 0.6) {
+  const d = Math.atan2(Math.sin(targetYaw - bodyYaw), Math.cos(targetYaw - bodyYaw));
+  return Math.max(-max, Math.min(max, d * 0.8));
+}

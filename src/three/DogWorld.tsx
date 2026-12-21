@@ -27,8 +27,8 @@ import type { PlaceId } from "../lib/places";
 import { blobShadow, tennisBall } from "./textures";
 import { dressUp } from "./outfit3d";
 import { Platform } from "react-native";
-import { breath, carryPhase, earAngles, exert, lookPitch, newEars, stepEars, sway } from "./motion";
-import { gaitTimeScale, makeTurnClip, measureStride, restorePose, savePose, smoothNeckWeights } from "./rigTune";
+import { breath, carryPhase, earAngles, exert, headLead, lookPitch, newEars, newSniff, stepEars, stepSniff, sway } from "./motion";
+import { bindUpAxis, gaitTimeScale, makeTurnClip, measureStride, restorePose, savePose, smoothNeckWeights, snoutYaw } from "./rigTune";
 
 /** 撮影。frames を渡すと、そのコマ数だけ描いてから撮る（動きが画面に届くのを待つ） */
 export type Capture = (frames?: number) => Promise<string | null>;
@@ -317,7 +317,21 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
       }
     });
     const walk = gltf.animations.find((c) => c.name === "walk");
-    return { rest, stride, turn: walk ? makeTurnClip(walk, rest) : null };
+    // 生成したモデルは頭が少し横を向いたままのことがある（柴犬の子犬は右へ 27° ほど）。まっすぐ前を向くように首と頭で戻す
+    let skinned: THREE.SkinnedMesh | null = null;
+    model.traverse((o) => {
+      if (!skinned && (o as THREE.SkinnedMesh).isSkinnedMesh) skinned = o as THREE.SkinnedMesh;
+    });
+    let straighten: { neck: THREE.Quaternion; head: THREE.Quaternion } | null = null;
+    if (skinned) {
+      const yaw = snoutYaw(skinned);
+      const na = bindUpAxis(skinned, "neck");
+      const ha = bindUpAxis(skinned, "head");
+      const fix = -THREE.MathUtils.clamp(yaw, -0.6, 0.6);
+      if (Math.abs(yaw) > 0.09 && na && ha)
+        straighten = { neck: new THREE.Quaternion().setFromAxisAngle(na, fix * 0.5), head: new THREE.Quaternion().setFromAxisAngle(ha, fix * 0.5) };
+    }
+    return { rest, stride, turn: walk ? makeTurnClip(walk, rest) : null, straighten };
   }, [gltf, model, bones]);
   const mixer = useMemo(() => new THREE.AnimationMixer(model), [model]);
   const actions = useMemo(() => {
@@ -330,7 +344,7 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
   const pose = useRef(new Map<THREE.Bone, THREE.Quaternion>());
   // 毎コマの小さな動き（呼吸・ゆれ・耳）の状態
   const [seed] = useState(() => Math.random() * 10); // 犬ごとに、ゆれ方を少しずつ変える
-  const life = useRef({ exert: 0, still: 0, pitch: 0, speed: 0, prev: null as Vec | null, ears: newEars(), seed });
+  const life = useRef({ exert: 0, still: 0, pitch: 0, speed: 0, prev: null as Vec | null, ears: newEars(), seed, sniff: newSniff(), sniffAmt: 0 });
   const playing = useRef<Clip | null>(null);
   useEffect(() => dressUp(model, outfit ?? { collar: null, bandana: null }), [model, outfit?.collar, outfit?.bandana]);
 
@@ -446,6 +460,11 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     restorePose(pose.current);
     mixer.update(dt);
     savePose(pose.current, ADDITIVE.map((k) => bones[k]));
+    // 頭の向きのくせを直す（休み姿勢で横を向いているモデル）
+    if (gait.straighten) {
+      bones.neck?.quaternion.multiply(gait.straighten.neck);
+      bones.head?.quaternion.multiply(gait.straighten.head);
+    }
     model.updateMatrixWorld(true);
     const before = lowestPaw(bones, tmp.v);
 
@@ -471,7 +490,11 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     const glance = b.t < L.glanceUntil ? L.glance : 0;
     // ふり向きは胸・首・頭に分けて少しずつ。首だけで大きくひねると、首の肉がつぶれて細く見える
     // 向きの変化はなめらかに、速さにも上限をつける（体が回ったときに首がくるっと回って見えないように）
-    const aim = THREE.MathUtils.clamp(off + glance, -0.8, 0.8) * L.amount;
+    // 歩いて向きを変えるときは、頭が先に行き先を向く（体はあとから追う）
+    const task = b.queue[0];
+    const goal = task?.kind === "go" ? task.to : task?.kind === "rest" && task.turning ? task.face : undefined;
+    const lead = goal && (b.clip === "walk" || b.clip === "run" || b.clip === "turn") ? headLead(b.yaw, Math.atan2(goal.x - b.pos.x, goal.z - b.pos.z)) : 0;
+    const aim = THREE.MathUtils.clamp(off + glance, -0.8, 0.8) * L.amount + lead * (1 - L.amount);
     const dYaw = THREE.MathUtils.clamp((aim - L.yaw) * Math.min(1, dt * 5), -2.2 * dt, 2.2 * dt);
     L.yaw += dYaw;
     const turn = L.yaw;
@@ -512,6 +535,17 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     const pitchAxis = toCamDir.lengthSq() > 1e-6 ? toCamDir.normalize().cross(tmp.up) : left;
     rotateWorld(bones.neck, pitchAxis, Lf.pitch * 0.4, tmp);
     rotateWorld(bones.head, pitchAxis, Lf.pitch * 0.6, tmp);
+    // においを嗅ぐ：ゆっくり歩いているときや立っているとき、ときどき鼻を床へ。走る・飼い主を見る・物をくわえているときはしない
+    const canSniff = (b.clip === "walk" || b.clip === "idle") && L.amount < 0.2 && !b.carrying && ballState.current.mode !== "mouth" && Lf.exert < 0.3;
+    Lf.sniff = stepSniff(Lf.sniff, b.t, canSniff, Math.random);
+    Lf.sniffAmt += ((b.t < Lf.sniff.until ? 1 : 0) - Lf.sniffAmt) * Math.min(1, dt * 3);
+    if (Lf.sniffAmt > 0.01) {
+      const k = Lf.sniffAmt;
+      rotateWorld(bones.neck, left, -0.38 * k, tmp);
+      rotateWorld(bones.head, left, -0.22 * k, tmp);
+      // くんくん：鼻先が小さく速く左右に動く
+      rotateWorld(bones.head, tmp.up, 0.06 * k * Math.sin(b.t * 17), tmp);
+    }
     // 耳：ときどき片方がピクッと動く（立ち耳の犬だけ。たれ耳の犬は耳の骨がない）
     if (bones.earL || bones.earR) {
       Lf.ears = stepEars(Lf.ears, b.t, Math.random);
