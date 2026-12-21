@@ -255,3 +255,21 @@ test("においを嗅ぐ：ときどき始まり、走ったり飼い主を見�
   assert.equal(headLead(0, 3), 0.6);
   assert.equal(headLead(0, -3), -0.6);
 });
+
+test("小走り：前足だけ 1/4 周ずれて、対角の後ろ足とそろう", async () => {
+  const { makeTrotClip } = await import("../src/three/rigTune");
+  // 4 本の足の前後の振り（sin）。歩き：左後 0、左前 1/4、右後 1/2、右前 3/4 周
+  const T = 1;
+  const times = Array.from({ length: 41 }, (_, i) => (i / 40) * T);
+  const leg = (name: string, off: number) =>
+    new THREE.NumberKeyframeTrack(`${name}.position[x]`, times, times.map((t) => Math.sin(2 * Math.PI * (t / T + off))));
+  const walk = new THREE.AnimationClip("walk", T, [leg("thighL", 0), leg("upperarmL", 0.25), leg("thighR", 0.5), leg("upperarmR", 0.75)]);
+  const trot = makeTrotClip(walk, new Map());
+  const v = (name: string) => trot.tracks.find((t) => t.name.startsWith(name))!.values;
+  for (let i = 0; i < times.length; i++) {
+    // 左前と右後ろ、右前と左後ろがそろう
+    assert.ok(Math.abs(v("upperarmL")[i] - v("thighR")[i]) < 0.02, `LF/RH ${i}`);
+    assert.ok(Math.abs(v("upperarmR")[i] - v("thighL")[i]) < 0.02, `RF/LH ${i}`);
+  }
+  assert.equal(trot.name, "trot");
+});

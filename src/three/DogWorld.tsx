@@ -28,7 +28,7 @@ import { blobShadow, tennisBall } from "./textures";
 import { dressUp } from "./outfit3d";
 import { Platform } from "react-native";
 import { breath, carryPhase, earAngles, exert, headLead, lookPitch, newEars, newSniff, stepEars, stepSniff, sway } from "./motion";
-import { bindUpAxis, gaitTimeScale, makeTurnClip, measureStride, restorePose, savePose, smoothNeckWeights, snoutYaw } from "./rigTune";
+import { bindUpAxis, gaitTimeScale, makeTrotClip, makeTurnClip, measureStride, restorePose, savePose, smoothNeckWeights, snoutYaw } from "./rigTune";
 
 /** 撮影。frames を渡すと、そのコマ数だけ描いてから撮る（動きが画面に届くのを待つ） */
 export type Capture = (frames?: number) => Promise<string | null>;
@@ -305,7 +305,8 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     const feet = PAWS.map((k) => bones[k as keyof Bones]).filter((x): x is THREE.Bone => !!x);
     const m: Partial<Record<Clip, { speed: number; sweep: number }>> = {};
     for (const clip of gltf.animations) if (clip.name === "walk" || clip.name === "run") m[clip.name as Clip] = measureStride(model, clip, feet);
-    const stride: Partial<Record<Clip, number>> = { walk: m.walk?.speed, run: m.run?.speed };
+    // 小走りは歩きと同じ足の振り（運ぶ順番だけ違う）なので、歩幅の速さも同じ
+    const stride: Partial<Record<Clip, number>> = { walk: m.walk?.speed, trot: m.walk?.speed, run: m.run?.speed };
     // 走る動き（ギャロップ）は床に着いている間が短く測りにくいので、歩く動きとの足の振り幅の比で見積もる
     if (!stride.run && stride.walk && m.walk?.sweep && m.run?.sweep) stride.run = (stride.walk * m.run.sweep) / m.walk.sweep;
     // 測るときに動かした骨を休み姿勢に戻す
@@ -331,13 +332,14 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
       if (Math.abs(yaw) > 0.09 && na && ha)
         straighten = { neck: new THREE.Quaternion().setFromAxisAngle(na, fix * 0.5), head: new THREE.Quaternion().setFromAxisAngle(ha, fix * 0.5) };
     }
-    return { rest, stride, turn: walk ? makeTurnClip(walk, rest) : null, straighten };
+    return { rest, stride, turn: walk ? makeTurnClip(walk, rest) : null, trot: walk ? makeTrotClip(walk, rest) : null, straighten };
   }, [gltf, model, bones]);
   const mixer = useMemo(() => new THREE.AnimationMixer(model), [model]);
   const actions = useMemo(() => {
     const out: Partial<Record<Clip, THREE.AnimationAction>> = {};
     for (const clip of gltf.animations) out[clip.name as Clip] = mixer.clipAction(clip);
     if (gait.turn) out.turn = mixer.clipAction(gait.turn);
+    if (gait.trot) out.trot = mixer.clipAction(gait.trot);
     return out;
   }, [gltf, mixer, gait]);
   // 足す回転の前の、動きそのものの姿勢（骨 → 回転）
@@ -430,7 +432,7 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
 
     // 動きの切り替え（なめらかに混ぜる）
     if (playing.current !== b.clip) {
-      const next = actions[b.clip] ?? (b.clip === "turn" ? actions.walk : undefined);
+      const next = actions[b.clip] ?? (b.clip === "turn" || b.clip === "trot" ? actions.walk : undefined);
       const prev = playing.current ? actions[playing.current] : undefined;
       if (next) {
         // 歩く⇔走る⇔足ぶみは、足の運びを引きついで少し長めに混ぜる（足がばたつかない）
@@ -453,8 +455,8 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     Lf.speed += (moved - Lf.speed) * Math.min(1, dt * 8);
     const holderScale = (size * 0.42) / spec.length;
     const slow = 1 / Math.sqrt(size);
-    const cur = actions[b.clip] ?? (b.clip === "turn" ? actions.walk : undefined);
-    cur?.setEffectiveTimeScale(b.clip === "walk" || b.clip === "run" ? gaitTimeScale(Lf.speed, gait.stride[b.clip] ?? 0, holderScale, slow) : slow);
+    const cur = actions[b.clip] ?? (b.clip === "turn" || b.clip === "trot" ? actions.walk : undefined);
+    cur?.setEffectiveTimeScale(b.clip === "walk" || b.clip === "trot" || b.clip === "run" ? gaitTimeScale(Lf.speed, gait.stride[b.clip] ?? 0, holderScale, slow) : slow);
     // 毎コマ上に足している回転（見る向き・呼吸・ゆれ・耳）を、いったん元の動きの姿勢に戻してから動きを進める。
     // three.js の mixer は、値が前のコマと同じ骨（動かない骨）を書き直さないので、戻さないと足した回転がたまっていく
     restorePose(pose.current);
@@ -493,7 +495,7 @@ function World({ gltf, spec, brain, ageDays, mood, cmd, onPet, onHold, outfit, o
     // 歩いて向きを変えるときは、頭が先に行き先を向く（体はあとから追う）
     const task = b.queue[0];
     const goal = task?.kind === "go" ? task.to : task?.kind === "rest" && task.turning ? task.face : undefined;
-    const lead = goal && (b.clip === "walk" || b.clip === "run" || b.clip === "turn") ? headLead(b.yaw, Math.atan2(goal.x - b.pos.x, goal.z - b.pos.z)) : 0;
+    const lead = goal && (b.clip === "walk" || b.clip === "trot" || b.clip === "run" || b.clip === "turn") ? headLead(b.yaw, Math.atan2(goal.x - b.pos.x, goal.z - b.pos.z)) : 0;
     const aim = THREE.MathUtils.clamp(off + glance, -0.8, 0.8) * L.amount + lead * (1 - L.amount);
     const dYaw = THREE.MathUtils.clamp((aim - L.yaw) * Math.min(1, dt * 5), -2.2 * dt, 2.2 * dt);
     L.yaw += dYaw;

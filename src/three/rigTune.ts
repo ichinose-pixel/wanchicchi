@@ -275,3 +275,51 @@ export function bindUpAxis(mesh: THREE.SkinnedMesh, bone: string) {
   mesh.skeleton.boneInverses[k].clone().invert().decompose(new THREE.Vector3(), q, new THREE.Vector3());
   return new THREE.Vector3(0, 1, 0).applyQuaternion(q.invert()).normalize();
 }
+
+const FRONT = /^(upperarm|forearm|hand)/;
+
+/**
+ * 小走り（トロット）：対角の足（左前と右後ろ、右前と左後ろ）がそろって動く 2 拍子の歩き方。
+ * 歩く動き（左後→左前→右後→右前の 4 拍子）の前足だけを 1/4 周ずらすと、前足が対角の後ろ足とそろう。
+ * 背骨の左右のゆれは小さく（トロットでは胴はほぼまっすぐ）
+ */
+export function makeTrotClip(walk: THREE.AnimationClip, rest: Map<string, { q: THREE.Quaternion; p: THREE.Vector3 }>, sway = 0.5) {
+  const T = walk.duration;
+  const tmp = new THREE.Quaternion();
+  const tracks = walk.tracks.map((tr) => {
+    const [bone, prop] = splitTrack(tr.name);
+    const n = tr.getValueSize();
+    let values = Float32Array.from(tr.values);
+    if (FRONT.test(bone) && T > 0) {
+      // t の値 ← 元の動きの t + T/4 の値（1 周で回り込む）
+      values = new Float32Array(tr.times.length * n);
+      const a = new THREE.Quaternion(), b = new THREE.Quaternion();
+      tr.times.forEach((t, i) => {
+        let u = t + T / 4;
+        u -= Math.floor(u / T) * T;
+        // u をはさむ 2 つのキーの間で補間する（回転は球面補間）
+        const times = tr.times;
+        let j = 0;
+        while (j < times.length - 2 && times[j + 1] <= u) j++;
+        const span = times[j + 1] - times[j];
+        const k = span > 0 ? Math.min(1, Math.max(0, (u - times[j]) / span)) : 0;
+        if (prop === "quaternion") {
+          a.fromArray(tr.values, j * 4);
+          b.fromArray(tr.values, (j + 1) * 4);
+          a.slerp(b, k).normalize().toArray(values, i * 4);
+        } else for (let c = 0; c < n; c++) values[i * n + c] = tr.values[j * n + c] * (1 - k) + tr.values[(j + 1) * n + c] * k;
+      });
+    } else if (/^(spine|chest)/.test(bone) && prop === "quaternion") {
+      const r = rest.get(bone);
+      if (r)
+        for (let i = 0; i + 3 < values.length; i += 4) {
+          tmp.fromArray(values, i);
+          tmp.copy(r.q.clone().slerp(tmp, sway));
+          tmp.toArray(values, i);
+        }
+    }
+    const C = tr.constructor as new (name: string, times: ArrayLike<number>, values: ArrayLike<number>) => THREE.KeyframeTrack;
+    return new C(tr.name, Float32Array.from(tr.times), values);
+  });
+  return new THREE.AnimationClip("trot", T, tracks);
+}

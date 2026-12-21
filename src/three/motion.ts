@@ -65,9 +65,9 @@ export function earAngles(e: Ears, t: number, amp = 0.35): [number, number] {
   return e.side === 0 ? [a, a * 0.15] : [a * 0.15, a];
 }
 
-/** 動きを切り替えるとき、歩く⇔走るは足の運びの位置（0〜1）を引きつぐ。ほかは最初から */
+/** 動きを切り替えるとき、歩く⇔小走り⇔走るは足の運びの位置（0〜1）を引きつぐ。ほかは最初から */
 export function carryPhase(prev: string | null, next: string, phase: number) {
-  const gait = (c: string | null) => c === "walk" || c === "run" || c === "turn";
+  const gait = (c: string | null) => c === "walk" || c === "trot" || c === "run" || c === "turn";
   return gait(prev) && gait(next) ? phase - Math.floor(phase) : 0;
 }
 
